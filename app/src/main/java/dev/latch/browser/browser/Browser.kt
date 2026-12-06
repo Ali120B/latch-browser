@@ -361,7 +361,7 @@ object Browser {
         val title = t.title
         Media.tabClosed(t)
         val entry = archive(t)
-        t.session?.close(); t.session = null; t.port = null
+        t.session?.close(); t.session = null; t.port = null; t.darkReaderPort = null
         if (wasCurrent) select(chooseNextFocus(t, idx), wake)
         save()
         if (undoable && entry != null) host?.snack("Closed ${title.ifBlank { entry.url }.take(32)}", "Undo") { reopen(entry, idx, wake = wake) }
@@ -372,7 +372,7 @@ object Browser {
         val entries = gone.mapNotNull { t ->
             Media.tabClosed(t)
             val c = archive(t)
-            t.session?.close(); t.session = null; t.port = null
+            t.session?.close(); t.session = null; t.port = null; t.darkReaderPort = null
             tabs.remove(t)
             c
         }
@@ -523,7 +523,7 @@ object Browser {
         val s = t.session ?: return
         Media.tabClosed(t)
         runCatching { s.close() }
-        t.session = null; t.port = null
+        t.session = null; t.port = null; t.darkReaderPort = null
         t.loading = false; t.progress = 0; t.reader = false; t.picking = false; t.translating = false
         if (!Prefs.forget) {
             if (t.stateDirty) t.state?.let { SessionStore.writeState(t.id, it.toString()) }
@@ -941,6 +941,7 @@ object Browser {
         }
 
         Engine.withHelper { ext -> attachHelper(t, s, ext) }
+        Engine.withDarkReader { ext -> attachDarkReader(t, s, ext) }
         return s
     }
 
@@ -960,6 +961,28 @@ object Browser {
                 if (z != 1f) t.send(JSONObject().put("type", "zoom").put("value", z.toDouble()))
             }
         }, "latch")
+    }
+
+    private fun attachDarkReader(t: Tab, s: GeckoSession, ext: WebExtension) {
+        s.webExtensionController.setMessageDelegate(ext, object : WebExtension.MessageDelegate {
+            override fun onConnect(port: WebExtension.Port) {
+                t.darkReaderPort = port
+                port.setDelegate(object : WebExtension.PortDelegate {
+                    override fun onPortMessage(message: Any, port: WebExtension.Port) = Unit
+                    override fun onDisconnect(port: WebExtension.Port) {
+                        if (t.darkReaderPort === port) t.darkReaderPort = null
+                    }
+                })
+                runCatching {
+                    port.postMessage(JSONObject().put("type", "appearance").put("mode", Engine.webThemeMode))
+                }
+            }
+        }, "latch-darkreader")
+    }
+
+    fun updateDarkReaderAppearance() {
+        val message = JSONObject().put("type", "appearance").put("mode", Engine.webThemeMode)
+        tabs.forEach { tab -> runCatching { tab.darkReaderPort?.postMessage(message) } }
     }
 
     /**

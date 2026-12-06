@@ -76,7 +76,7 @@ object Prefs {
     var themeMode by Pref("themeMode", 0)          // 0 system, 1 light, 2 dark
     var oled by Pref("oled", false)
     var dynamicColor by Pref("dynamicColor", true)
-    var webTheme by Pref("webTheme", 0)            // 0 follow app, 1 light, 2 dark
+    var webTheme by Pref("webTheme", 0)            // 0 follow system, 1 light, 2 dark
     var uiTextScale by Pref("uiTextScale", 1f)     // Latch's own text (menus, settings), not website text
     var uiScale by Pref("uiScale", 1f)             // Latch's layout: padding, bars, cards, icons
     var accentColor by Pref("accentColor", 0)      // 0 = Latch default, otherwise an index into ThemeAccents
@@ -213,6 +213,7 @@ object Prefs {
     var syncEngines by Pref("syncEngines", "tabs,bookmarks,passwords") // history is never synced
     var syncDeviceName by Pref("syncDeviceName", "")
     var syncEmail by Pref("syncEmail", "")
+    var syncLoginMigrationEmail by Pref("syncLoginMigrationEmail", "")
     var pinsDirty by Pref("pinsDirty", false) // pins changed locally since the last push
 
     private fun seedPins() {

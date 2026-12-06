@@ -14,7 +14,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/version-2.2.2-8E3F63?style=flat-square" alt="Version 2.2.2">
+<img src="https://img.shields.io/badge/version-2.3.0-8E3F63?style=flat-square" alt="Version 2.3.0">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -64,7 +64,7 @@ The chrome follows Arc Search: a three-button bottom bar (tabs · new tab · men
 - **Bottom bar**: tap for tabs, new tab and the menu. Swipe up for the menu, swipe left/right to flick between tabs, long-press for a private tab. Optionally slides out of the way while you scroll down a page and comes back when you scroll up (Settings › Appearance).
 - **Menu sheet**: Summarize · Pin · Find · Share across the top, then Translate, Zoom, Desktop Site and Site Settings. Scroll down (or tap **More**) for History, Downloads, Add-ons, Settings, Private, Install app, PDF, Print, Reader, Hide, Duplicate and Reopen. Hold the reload button to reload without the cache; hold the link button to copy the address without its tracking tags.
 - **Tab switcher**: a swipeable card deck with page previews, plus a grid view, a search across open tabs, a button that reopens the tab you just closed, and a separate private space.
-- **One field**: type an address or a few words. Latch finishes addresses from your own history as you type, and offers open tabs, history and suggestions underneath.
+- **One field**: type an address or a few words. Latch completes addresses from your history with a highlighted suffix you can accept or replace, and offers open tabs, history and suggestions underneath.
 
 ## Everything works
 
@@ -87,7 +87,7 @@ Sign in with a Mozilla account from **Settings › Sync**. Latch talks to the sa
 
 - **Open tabs** sync both ways and appear under Tabs from your other devices.
 - **Pins** map to a dedicated **Latch Pins** bookmark folder under mobile, merged in both directions. Spaces and their pins are never uploaded.
-- **Passwords** sync through the Application Services `LoginStore`, with a one-time migration from Latch's local vault.
+- **Passwords** sync both ways through the Application Services `LoginStore`. Existing Latch passwords are merged on the first sync; new saves, edits and deletes are mirrored, and Firefox passwords appear in **Your stuff**.
 - **History is never synced.** Latch keeps its history database on the phone.
 - Account state (tokens, scoped keys, device id) is encrypted with AES-256-GCM under an Android Keystore key.
 - Per-type toggles, **Sync now**, last-sync status, errors and sign-out are all in one screen.
@@ -170,6 +170,7 @@ Tap **Update now**: it reads the release's `latch-update.json`, compares both `v
 
 ## Theme studio
 
+- **Website appearance**: Auto follows Android's system appearance; Light and Dark set the page scheme. Dark Reader is bundled to darken sites that do not provide a dark theme.
 - Accent from eight presets plus a custom HSV colour, with on-colours chosen by luminance so text stays readable.
 - Corner roundness (40–160%) scales cards, sheets, settings rows and tab cards.
 - Bar opacity tints the bottom bar. Reset restores the defaults.
@@ -207,6 +208,7 @@ Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is read fro
 
 - [Mozilla GeckoView](https://mozilla.github.io/geckoview/): the Firefox web engine (MPL 2.0)
 - [Mozilla Application Services](https://github.com/mozilla/application-services): Firefox Sync, Places and logins (MPL 2.0)
+- [Dark Reader](https://github.com/darkreader/darkreader): bundled website darkening (MIT; license included with the bundled extension)
 - [uBlock Origin](https://github.com/gorhill/uBlock) by Raymond Hill: bundled ad blocker (GPL 3.0)
 - [Material Symbols](https://fonts.google.com/icons): icons (Apache 2.0)
 - Data: Open-Meteo, OpenStreetMap, Wikipedia, Hacker News, DuckDuckGo, addons.mozilla.org

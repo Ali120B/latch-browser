@@ -55,7 +55,7 @@ import java.util.concurrent.Executors
  *
  *  - pins      <-> bookmarks inside a dedicated "Latch Pins" folder
  *  - tabs      <-> the tabs collection (sleeping tabs are published as inactive)
- *  - passwords <-> the logins store (Vault is migrated once, then LoginStore is the source of truth)
+ *  - passwords <-> the logins store (Vault and Firefox Sync stay in step in both directions)
  *  - history   stays in Latch's local history database and is not synced
  */
 object FirefoxSync {
@@ -97,6 +97,7 @@ object FirefoxSync {
         if (started) return
         started = true
         this.ctx = ctx.applicationContext
+        Vault.loginChangeListener = ::onVaultLoginChange
         FxaStore.init(this.ctx)
         lastSync = Prefs.syncLastAt
         email = Prefs.syncEmail
@@ -118,6 +119,7 @@ object FirefoxSync {
                     if (signedIn) {
                         openStores(a)
                         ui { status = "Ready" }
+                        syncNow(SyncReason.STARTUP)
                     }
                 }
             }.onFailure { Log.w(TAG, "restore failed: ${it.javaClass.simpleName}") }
@@ -283,30 +285,76 @@ object FirefoxSync {
         val encdec = createManagedEncdec(km)
         logins = LoginStore(File(ctx.filesDir, "logins.sqlite").path, encdec).also { it.registerWithSyncManager() }
         loginsKey = key.k
-        migrateVault()
     }
 
-    /** One-time copy of the passwords Latch saved before Sync existed. */
-    private fun migrateVault() {
+    private fun loginEntry(login: Vault.Login) = LoginEntry(
+        origin = login.origin,
+        httpRealm = login.httpRealm,
+        formActionOrigin = login.formActionOrigin,
+        usernameField = "username",
+        passwordField = "password",
+        password = login.password,
+        username = login.username,
+    )
+
+    /** Merge local saved logins into the encrypted Sync store before each password sync. */
+    private fun pushLoginsToStore() {
         val store = logins ?: return
         runCatching {
-            if (store.count() > 0L) return
-            val saved = Vault.logins.toList()
-            if (saved.isEmpty()) return
-            store.addMany(
-                saved.map {
-                    LoginEntry(
-                        origin = it.origin,
-                        httpRealm = it.httpRealm,
-                        formActionOrigin = it.formActionOrigin,
-                        usernameField = "username",
-                        passwordField = "password",
-                        password = it.password,
-                        username = it.username,
-                    )
-                },
+            Vault.logins.toList().filter { it.origin.isNotBlank() && it.password.isNotEmpty() }.forEach { local ->
+                val stored = store.addOrUpdate(loginEntry(local))
+                Vault.bindSyncGuid(local.origin, local.username, stored.id)
+            }
+        }.onFailure { Log.w(TAG, "local password merge failed: ${it.javaClass.simpleName}") }
+    }
+
+    /** Copy the successfully synchronized login records back into the encrypted Latch vault. */
+    private fun pullLoginsFromStore() {
+        val synced = logins?.list().orEmpty().mapNotNull { login ->
+            val origin = login.origin.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val password = login.password.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            Vault.Login(
+                guid = login.id,
+                origin = origin,
+                formActionOrigin = login.formActionOrigin,
+                httpRealm = login.httpRealm,
+                username = login.username.orEmpty(),
+                password = password,
+                created = login.timeCreated,
+                changed = login.timePasswordChanged,
+                lastUsed = login.timeLastUsed,
+                timesUsed = login.timesUsed.toInt().coerceAtLeast(0),
             )
-        }.onFailure { Log.w(TAG, "vault migration failed: ${it.javaClass.simpleName}") }
+        }
+        Vault.replaceLoginsFromSync(synced)
+    }
+
+    private fun onVaultLoginChange(change: Vault.LoginChange) {
+        if (!Prefs.syncEnabled || !signedIn || "passwords" !in Prefs.syncEngines.split(',').map { it.trim() }) return
+        io.execute {
+            runCatching {
+                val a = account()
+                openStores(a)
+                val store = logins ?: return@runCatching
+                when (change) {
+                    is Vault.LoginChange.Upsert -> {
+                        val login = change.login
+                        if (login.origin.isNotBlank() && login.password.isNotEmpty()) {
+                            val saved = store.addOrUpdate(loginEntry(login))
+                            Vault.bindSyncGuid(login.origin, login.username, saved.id)
+                        }
+                    }
+                    is Vault.LoginChange.Delete -> {
+                        val login = change.login
+                        val stored = store.list().firstOrNull {
+                            it.id == login.guid || (it.origin == login.origin && it.username == login.username)
+                        }
+                        stored?.let { store.delete(it.id) }
+                    }
+                }
+                main.post { syncNow(SyncReason.USER) }
+            }.onFailure { Log.w(TAG, "password update failed: ${it.javaClass.simpleName}") }
+        }
     }
 
     // ------------------------------------------------------------------ sync
@@ -319,14 +367,20 @@ object FirefoxSync {
             runCatching {
                 val a = account()
                 openStores(a)
+                val engines = Prefs.syncEngines.split(',').map { it.trim() }
+                    .filter { it in setOf("tabs", "bookmarks", "passwords") }
+                if (engines.isEmpty()) error("No data types selected")
+                val migrationKey = Prefs.syncEmail.ifBlank {
+                    runCatching { a.getCurrentDeviceId() }.getOrNull().orEmpty()
+                }
+                if ("passwords" in engines && migrationKey.isNotBlank() && Prefs.syncLoginMigrationEmail != migrationKey) {
+                    pushLoginsToStore()
+                }
                 pushPins()
                 tabsStore?.let { runCatching { it.setLocalTabs(tabRecords) } }
                 val access = a.getAccessToken(SCOPE) ?: error("Sign in again")
                 val key = access.key ?: error("No sync key")
                 // History is deliberately never synced: Latch is privacy-focused and keeps it on-device.
-                val engines = Prefs.syncEngines.split(',').map { it.trim() }
-                    .filter { it in setOf("tabs", "bookmarks", "passwords") }
-                if (engines.isEmpty()) error("No data types selected")
                 val deviceId = runCatching { a.getCurrentDeviceId() }.getOrNull()
                     ?: a.initializeDevice(deviceName(), DeviceType.MOBILE, listOf(DeviceCapability.SEND_TAB)).id
                 val params = SyncParams(
@@ -343,6 +397,10 @@ object FirefoxSync {
                 val now = System.currentTimeMillis()
                 Prefs.syncLastAt = now
                 pullPins()
+                if ("passwords" in engines && "passwords" !in result.failures.keys) {
+                    pullLoginsFromStore()
+                    if (migrationKey.isNotBlank()) Prefs.syncLoginMigrationEmail = migrationKey
+                }
                 loadDevicesNow()
                 ui {
                     lastSync = now

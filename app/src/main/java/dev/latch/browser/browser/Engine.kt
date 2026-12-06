@@ -22,6 +22,9 @@ object Engine {
     var helper: WebExtension? = null
         private set
     private val waiting = mutableListOf<(WebExtension) -> Unit>()
+    private var darkReader: WebExtension? = null
+    private val darkReaderWaiting = mutableListOf<(WebExtension) -> Unit>()
+    val webThemeMode: Int get() = Prefs.webTheme.coerceIn(0, 2)
 
     /** Installed user extensions (uBlock Origin etc). */
     val extensions = mutableStateListOf<WebExtension>()
@@ -106,6 +109,14 @@ object Engine {
                 waiting.clear()
             }
         }, { e -> Log.e(TAG, "helper extension failed", e) })
+        ctrl.ensureBuiltIn("resource://android/assets/darkreader/", "addon@darkreader.org").accept({ ext ->
+            if (ext != null) {
+                darkReader = ext
+                ctrl.setAllowedInPrivateBrowsing(ext, true)
+                darkReaderWaiting.forEach { it(ext) }
+                darkReaderWaiting.clear()
+            }
+        }, { e -> Log.e(TAG, "Dark Reader install failed", e) })
         refreshExtensions()
     }
 
@@ -210,6 +221,11 @@ object Engine {
         if (h != null) cb(h) else waiting += cb
     }
 
+    fun withDarkReader(cb: (WebExtension) -> Unit) {
+        val ext = darkReader
+        if (ext != null) cb(ext) else darkReaderWaiting += cb
+    }
+
     fun refreshExtensions() {
         runtime.webExtensionController.list().accept { list ->
             extensions.clear()
@@ -242,11 +258,7 @@ object Engine {
     private fun colorScheme() = when (Prefs.webTheme) {
         1 -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
         2 -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
-        else -> when (Prefs.themeMode) {
-            1 -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
-            2 -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
-            else -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
-        }
+        else -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
     }
 
     private fun contentBlocking(): ContentBlocking.Settings {
@@ -416,5 +428,6 @@ object Engine {
             cb.setAntiTracking(at); cb.setEnhancedTrackingProtectionLevel(lvl); cb.setCookieBehavior(cookie)
             cb.setStrictSocialTrackingProtection(social); cb.setQueryParameterStrippingEnabled(strip); cb.setSafeBrowsing(sb)
         })
+        Browser.updateDarkReaderAppearance()
     }
 }

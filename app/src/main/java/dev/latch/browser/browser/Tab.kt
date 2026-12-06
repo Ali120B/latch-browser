@@ -93,6 +93,8 @@ class Tab(
 
     /** Port to our helper content script in the current page. */
     var port: WebExtension.Port? = null
+    /** Port to the bundled Dark Reader controller in the current page. */
+    var darkReaderPort: WebExtension.Port? = null
     private var pending: ((JSONObject) -> Unit)? = null
 
     val host: String get() = runCatching { Uri.parse(url).host }.getOrNull()?.removePrefix("www.") ?: ""

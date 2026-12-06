@@ -44,6 +44,13 @@ object Vault {
         val host: String get() = hostOf(origin)
     }
 
+    sealed interface LoginChange {
+        data class Upsert(val login: Login) : LoginChange
+        data class Delete(val login: Login) : LoginChange
+    }
+
+    @Volatile var loginChangeListener: ((LoginChange) -> Unit)? = null
+
     data class Card(val guid: String, val name: String, val number: String, val expMonth: String, val expYear: String, val created: Long = System.currentTimeMillis()) {
         val last4: String get() = number.filter { it.isDigit() }.takeLast(4)
         val brand: String get() = brandOf(number)
@@ -199,9 +206,38 @@ object Vault {
             logins += Login(UUID.randomUUID().toString(), origin, formActionOrigin, httpRealm, username, password, now, now)
         }
         save()
+        loginChangeListener?.invoke(LoginChange.Upsert(logins[existing ?: logins.lastIndex]))
     }
 
-    fun deleteLogin(guid: String) { if (logins.removeAll { it.guid == guid }) save() }
+    fun deleteLogin(guid: String) {
+        val removed = logins.filter { it.guid == guid }
+        if (removed.isNotEmpty()) {
+            logins.removeAll { it.guid == guid }
+            save()
+            removed.forEach { loginChangeListener?.invoke(LoginChange.Delete(it)) }
+        }
+    }
+
+    /** Apply Firefox Sync's current login list on the main thread without echoing it back as local edits. */
+    fun replaceLoginsFromSync(entries: List<Login>) {
+        awaitLoad()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            _logins.clear()
+            _logins.addAll(entries)
+            save()
+        }
+    }
+
+    /** Replace the temporary local id with Firefox's stable login id after uploading a saved login. */
+    fun bindSyncGuid(origin: String, username: String, syncGuid: String) {
+        awaitLoad()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            val index = _logins.indexOfFirst { it.host == hostOf(origin) && it.username == username }
+            if (index < 0 || _logins[index].guid == syncGuid) return@post
+            _logins[index] = _logins[index].copy(guid = syncGuid)
+            save()
+        }
+    }
 
     fun markUsed(guid: String?) {
         val i = logins.indexOfFirst { it.guid == guid }.takeIf { it >= 0 } ?: return
@@ -265,6 +301,7 @@ object Vault {
         val realm = col("httprealm")
         val action = col("formactionorigin")
         var n = 0
+        val changed = mutableListOf<Login>()
         for (r in rows.drop(1)) {
             val u = r.getOrNull(url)?.trim().orEmpty()
             val p = r.getOrNull(pass).orEmpty()
@@ -281,9 +318,13 @@ object Vault {
                 r.getOrNull(user).orEmpty(), p, now, now,
             )
             if (idx >= 0) logins[idx] = l else logins += l
+            changed += l
             n++
         }
-        if (n > 0) save()
+        if (n > 0) {
+            save()
+            changed.forEach { loginChangeListener?.invoke(LoginChange.Upsert(it)) }
+        }
         return n
     }
 

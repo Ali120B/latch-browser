@@ -31,12 +31,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +53,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -151,19 +160,43 @@ fun SearchSheetContent(
                     if (private) "Search privately…" else "Search…",
                     style = MaterialTheme.typography.headlineSmall, color = cs.onSurfaceVariant,
                 )
-                BasicTextField(
+                CompositionLocalProvider(
+                    LocalTextSelectionColors provides remember(cs.primary) {
+                        TextSelectionColors(handleColor = cs.primary, backgroundColor = Color.Transparent)
+                    },
+                ) { BasicTextField(
                     value = value,
                     onValueChange = { nv ->
-                        // Finish the address from history as it's typed, the way a desktop browser does: the added
-                        // part is selected, so typing on replaces it and Backspace removes it. Only when text was
-                        // just added at the end, and never while the keyboard is still composing a word.
-                        val before = typed
-                        val grew = nv.text.length > before.length && nv.text.startsWith(before) && nv.selection.collapsed && nv.selection.end == nv.text.length
-                        completing = false
-                        value = nv
-                        if (grew && nv.composition == null) HistoryStore.complete(nv.text, pinHosts)?.let { full ->
-                            value = TextFieldValue(full, TextRange(nv.text.length, full.length))
-                            completing = true
+                        // A tap inside the highlighted completion edits the typed part. Tapping its very end
+                        // accepts the whole address, matching the usual browser address-bar behavior.
+                        if (completing && nv.text == value.text && nv.selection != value.selection) {
+                            val prefix = typed
+                            completing = false
+                            value = if (nv.selection.collapsed && nv.selection.end == nv.text.length) nv
+                            else TextFieldValue(prefix, TextRange(nv.selection.min.coerceAtMost(prefix.length)))
+                        } else {
+                            // Finish the address from history as it's typed, the way a desktop browser does: the added
+                            // part is selected, so typing on replaces it and Backspace removes it. Only when text was
+                            // just added at the end, and never while the keyboard is still composing a word.
+                            val before = typed
+                            val grew = nv.text.length > before.length && nv.text.startsWith(before) && nv.selection.collapsed && nv.selection.end == nv.text.length
+                            completing = false
+                            value = nv
+                            if (grew && nv.composition == null) HistoryStore.complete(nv.text, pinHosts)?.let { full ->
+                                value = TextFieldValue(full, TextRange(nv.text.length, full.length))
+                                completing = true
+                            }
+                        }
+                    },
+                    visualTransformation = VisualTransformation { text ->
+                        if (!completing) TransformedText(text, OffsetMapping.Identity)
+                        else {
+                            val start = value.selection.min.coerceIn(0, text.length)
+                            val builder = AnnotatedString.Builder().apply {
+                                append(text)
+                                if (start < text.length) addStyle(SpanStyle(color = cs.primary), start, text.length)
+                            }
+                            TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
                         }
                     },
                     singleLine = true,
@@ -172,7 +205,7 @@ fun SearchSheetContent(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onSearch = { go(value.text) }, onGo = { go(value.text) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search or type an address" },
-                )
+                ) }
             }
             if (value.text.isNotEmpty()) IconButton(onClick = { completing = false; value = TextFieldValue("") }) { MIcon(Sym.Close, "Clear") }
             IconButton(onClick = { activity.voice { go(it) } }) { MIcon(Sym.Mic, "Voice search", Modifier.size(28.dp), tint = cs.onSurfaceVariant) }

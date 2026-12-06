@@ -9,6 +9,7 @@ import dev.latch.browser.browser.Engine
 import dev.latch.browser.data.HistoryStore
 import dev.latch.browser.data.Prefs
 import dev.latch.browser.data.SessionStore
+import dev.latch.browser.data.Vault
 import dev.latch.browser.net.Net
 
 class LatchApp : Application() {
@@ -24,6 +25,7 @@ class LatchApp : Application() {
         // Start the engine here, before Android has even created the activity: Gecko loads its libraries on
         // its own thread while the window is being set up, instead of after it.
         Prefs.init(this)
+        Vault.init(this)
         // Restore interrupted downloads and unresolved failures before any UI or notification action can run.
         dev.latch.browser.browser.Downloads.init(this)
         dev.latch.browser.browser.Pwas.init(this)
