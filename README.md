@@ -14,7 +14,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/version-2.3.1-8E3F63?style=flat-square" alt="Version 2.3.1">
+<img src="https://img.shields.io/badge/version-2.3.2-8E3F63?style=flat-square" alt="Version 2.3.2">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -64,7 +64,7 @@ The chrome follows Arc Search: a three-button bottom bar (tabs · new tab · men
 - **Bottom bar**: tap for tabs, new tab and the menu. Swipe up for the menu, swipe left/right to flick between tabs, long-press for a private tab. Optionally slides out of the way while you scroll down a page and comes back when you scroll up (Settings › Appearance).
 - **Menu sheet**: Summarize · Pin · Find · Share across the top, then Translate, Zoom, Desktop Site and Site Settings. Scroll down (or tap **More**) for History, Downloads, Add-ons, Settings, Private, Install app, PDF, Print, Reader, Hide, Duplicate and Reopen. Hold the reload button to reload without the cache; hold the link button to copy the address without its tracking tags.
 - **Tab switcher**: a swipeable card deck with page previews, plus a grid view, a search across open tabs, a button that reopens the tab you just closed, and a separate private space.
-- **One field**: type an address or a few words. Latch completes addresses from your history with a highlighted suffix you can accept or replace, and offers open tabs, history and suggestions underneath.
+- **One field**: type an address or a few words. Your text stays as typed, with open tabs, history and web suggestions underneath.
 
 ## Everything works
 

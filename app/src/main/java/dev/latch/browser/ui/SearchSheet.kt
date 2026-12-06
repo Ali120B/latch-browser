@@ -56,15 +56,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,17 +93,12 @@ fun SearchSheetContent(
     var clip by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    // The tail of the field is a completion Latch added (selected, so the next key replaces it), not typed text.
-    var completing by remember { mutableStateOf(false) }
-    val typed = if (completing) value.text.substring(0, value.selection.min.coerceIn(0, value.text.length)) else value.text
-    val q = typed.trim()
-    val pinHosts = remember { Prefs.pins.mapNotNull { runCatching { android.net.Uri.parse(it.url).host?.removePrefix("www.") }.getOrNull() } }
+    val q = value.text.trim()
 
     suspend fun readClip(): String? = runCatching { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.toString() }.getOrNull()
         ?.trim()?.takeIf { it.length < 2000 && Search.isUrlLike(it) }
 
     LaunchedEffect(Unit) {
-        HistoryStore.warmSites()
         delay(60); runCatching { focus.requestFocus() }
         // Android 12+ shows "Latch pasted from your clipboard" whenever the clipboard is read, so only look at
         // the clip's description (Android's own "this is a link" classification) and read the text on tap.
@@ -123,17 +113,15 @@ fun SearchSheetContent(
     LaunchedEffect(q) {
         if (q.isEmpty()) { remote = emptyList(); local = emptyList(); return@LaunchedEffect }
         local = withContext(Dispatchers.IO) { runCatching { HistoryStore.search(q, 4) }.getOrDefault(emptyList()) }
-        if (Prefs.suggestions && !private && !Search.isUrlLike(q)) { delay(140); remote = Net.suggestions(q) }
+        if (Prefs.suggestions && !private) { delay(140); remote = Net.suggestions(q) }
         else remote = emptyList()
     }
 
     // Connect to the search engine as soon as the sheet opens, and to a typed address once typing pauses,
     // so the page starts loading the moment Go is pressed.
-    LaunchedEffect(q, private, completing) {
+    LaunchedEffect(q, private) {
         if (private) return@LaunchedEffect
         if (q.isEmpty()) { dev.latch.browser.browser.Engine.warm(Search.searchUrl("")); return@LaunchedEffect }
-        // An address Latch finished from history is where this is going: no need to wait for a pause.
-        if (completing) { dev.latch.browser.browser.Engine.warm(Search.resolve(value.text)); return@LaunchedEffect }
         delay(250)
         dev.latch.browser.browser.Engine.warm(Search.resolve(q))
     }
@@ -168,37 +156,7 @@ fun SearchSheetContent(
                 ) { BasicTextField(
                     value = value,
                     onValueChange = { nv ->
-                        // A tap inside the highlighted completion edits the typed part. Tapping its very end
-                        // accepts the whole address, matching the usual browser address-bar behavior.
-                        if (completing && nv.text == value.text && nv.selection != value.selection) {
-                            val prefix = typed
-                            completing = false
-                            value = if (nv.selection.collapsed && nv.selection.end == nv.text.length) nv
-                            else TextFieldValue(prefix, TextRange(nv.selection.min.coerceAtMost(prefix.length)))
-                        } else {
-                            // Finish the address from history as it's typed, the way a desktop browser does: the added
-                            // part is selected, so typing on replaces it and Backspace removes it. Only when text was
-                            // just added at the end, and never while the keyboard is still composing a word.
-                            val before = typed
-                            val grew = nv.text.length > before.length && nv.text.startsWith(before) && nv.selection.collapsed && nv.selection.end == nv.text.length
-                            completing = false
-                            value = nv
-                            if (grew && nv.composition == null) HistoryStore.complete(nv.text, pinHosts)?.let { full ->
-                                value = TextFieldValue(full, TextRange(nv.text.length, full.length))
-                                completing = true
-                            }
-                        }
-                    },
-                    visualTransformation = VisualTransformation { text ->
-                        if (!completing) TransformedText(text, OffsetMapping.Identity)
-                        else {
-                            val start = value.selection.min.coerceIn(0, text.length)
-                            val builder = AnnotatedString.Builder().apply {
-                                append(text)
-                                if (start < text.length) addStyle(SpanStyle(color = cs.primary), start, text.length)
-                            }
-                            TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
-                        }
+                        value = nv
                     },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(color = cs.onSurface),
@@ -208,7 +166,7 @@ fun SearchSheetContent(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search or type an address" },
                 ) }
             }
-            if (value.text.isNotEmpty()) IconButton(onClick = { completing = false; value = TextFieldValue("") }) { MIcon(Sym.Close, "Clear") }
+            if (value.text.isNotEmpty()) IconButton(onClick = { value = TextFieldValue("") }) { MIcon(Sym.Close, "Clear") }
             IconButton(onClick = { activity.voice { go(it) } }) { MIcon(Sym.Mic, "Voice search", Modifier.size(28.dp), tint = cs.onSurfaceVariant) }
             androidx.compose.material3.IconToggleButton(checked = private, onCheckedChange = { private = it }) {
                 MIcon(Sym.VisibilityOff, "Private", Modifier.size(26.dp), tint = if (private) cs.onTertiaryContainer else cs.onSurfaceVariant)
@@ -262,7 +220,7 @@ fun SearchSheetContent(
                 SuggestionRow(
                     Sym.Search, s, null,
                     onClick = { go(s) },
-                    onFill = { completing = false; value = TextFieldValue("$s ", TextRange(s.length + 1)) },
+                    onFill = { value = TextFieldValue("$s ", TextRange(s.length + 1)) },
                     browseQuery = s.takeIf { canBrowse && !Search.isUrlLike(it) },
                     onBrowse = { query -> BrowseForMe.start(query); onDone() },
                 )
