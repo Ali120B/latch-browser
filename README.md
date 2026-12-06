@@ -21,9 +21,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 
 </div>
 
-<br>
 
-> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features.
 
 ## Screenshots
 
@@ -207,7 +205,6 @@ Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is read fro
 
 ## Credits
 
-- **Latch is based on [Ark](https://github.com/visiuun/ark-browser) by visiuun.** The original project and its layout, engine setup and much of the browser code are theirs; this fork adds Firefox Sync, Browse for me, custom AI providers, Spaces, the Theme studio, read-aloud, resumable downloads, the add-ons manager, installable web apps and the Latch rebrand.
 - [Mozilla GeckoView](https://mozilla.github.io/geckoview/): the Firefox web engine (MPL 2.0)
 - [Mozilla Application Services](https://github.com/mozilla/application-services): Firefox Sync, Places and logins (MPL 2.0)
 - [uBlock Origin](https://github.com/gorhill/uBlock) by Raymond Hill: bundled ad blocker (GPL 3.0)
@@ -225,3 +222,5 @@ Latch is a fork of Ark and keeps the same terms. It is **free for noncommercial 
 Bundled components (GeckoView, uBlock Origin, Material Symbols) keep their own licenses, listed in [LICENSE](LICENSE).
 
 Not affiliated with The Browser Company or Arc. "Arc" is referenced only to describe the layout this app reproduces.
+
+> Latch is based on [Ark](https://github.com/visiuun/ark-browser) by visiuun. 
