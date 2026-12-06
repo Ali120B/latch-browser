@@ -502,7 +502,7 @@ object FirefoxSync {
 
     /** Builds the record list on the main thread, where Browser.tabs is safe to read. */
     private fun snapshotTabs() {
-        val records = Browser.tabs.filter { !it.private && (it.url.startsWith("http://") || it.url.startsWith("https://")) }
+        val records = Browser.tabs.filter { it.profileId == Prefs.activeProfileId && !it.private && (it.url.startsWith("http://") || it.url.startsWith("https://")) }
             .mapIndexed { i, t ->
                 RemoteTabRecord(
                     title = t.title.ifBlank { t.url },

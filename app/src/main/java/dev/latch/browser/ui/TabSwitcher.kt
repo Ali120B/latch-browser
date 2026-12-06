@@ -106,7 +106,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     val needle = query.trim()
     val spaceFilter = if (privateMode) 0L else Prefs.activeSpace
     val list = Browser.tabs.filter {
-        it.private == privateMode && (spaceFilter == 0L || it.space == spaceFilter) &&
+        it.profileId == Prefs.activeProfileId && it.private == privateMode && (spaceFilter == 0L || it.space == spaceFilter) &&
             (!searching || needle.isEmpty() || it.title.contains(needle, true) || it.url.contains(needle, true))
     }
     fun spaceOf(t: Tab): Space? = Prefs.spaces.firstOrNull { it.id == t.space }
@@ -130,8 +130,9 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
             // Header: Tabs / Private toggle group
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                    val normalCount = Browser.tabs.count { !it.private }
-                    val privCount = Browser.tabs.count { it.private }
+                    val profileTabs = Browser.tabs.filter { it.profileId == Prefs.activeProfileId }
+                    val normalCount = profileTabs.count { !it.private }
+                    val privCount = profileTabs.count { it.private }
                     ToggleButton(checked = !privateMode, onCheckedChange = { privateMode = false }, shapes = androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()) {
                         Text("Tabs · $normalCount")
                     }
@@ -140,7 +141,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                     }
                 }
                 // Reopen the tab closed last (the full list is in History).
-                if (!privateMode && Browser.closed.isNotEmpty()) IconButton(onClick = { Browser.reopenLast(); onClose() }) { MIcon(Sym.History, "Reopen closed tab") }
+                if (!privateMode && Browser.closed.any { it.profileId == Prefs.activeProfileId }) IconButton(onClick = { Browser.reopenLast(); onClose() }) { MIcon(Sym.History, "Reopen closed tab") }
                 IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { MIcon(if (searching) Sym.Close else Sym.Search, if (searching) "Stop searching tabs" else "Search tabs") }
                 IconButton(onClick = onSettings) { MIcon(Sym.Settings, "Settings") }
             }

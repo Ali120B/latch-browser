@@ -97,10 +97,12 @@ object Browser {
     /** The tab in front. Held directly: it's read on every recomposition, so it mustn't be a search through [tabs]. */
     var current by mutableStateOf<Tab?>(null)
         private set
+    var restoringBackup by mutableStateOf(false)
+        private set
     val currentId: Long? get() = current?.id
 
     /** A tab that was closed and can still come back, with its back/forward history. */
-    class Closed(val id: Long, val url: String, val title: String, val desktop: Boolean, val at: Long, val private: Boolean = false, var state: GeckoSession.SessionState? = null)
+    class Closed(val id: Long, val url: String, val title: String, val desktop: Boolean, val at: Long, val private: Boolean = false, var state: GeckoSession.SessionState? = null, val profileId: String = Prefs.activeProfileId)
     /** Recently closed tabs, newest first (never private ones). */
     val closed = mutableStateListOf<Closed>()
     private const val CLOSED_MAX = 25
@@ -202,7 +204,7 @@ object Browser {
         parent: Tab? = null,
         space: Long = if (private) 0L else Prefs.activeSpace,
     ): Tab {
-        val t = Tab(nextId++, private, url ?: "", parentId = parent?.id)
+        val t = Tab(nextId++, private, url ?: "", parentId = parent?.id, profileId = parent?.profileId ?: Prefs.activeProfileId)
         t.space = space
         val idx = parent?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }
         if (idx != null) tabs.add(idx + 1, t) else tabs.add(t)
@@ -276,6 +278,7 @@ object Browser {
             it.setActive(false); it.setFocused(false); it.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
         }
         current = t
+        if (t != null && !t.private) Prefs.activateProfile(t.profileId)
         showBar()
         if (t != null) {
             t.lastUsed = System.currentTimeMillis()
@@ -292,6 +295,53 @@ object Browser {
         viewEpoch++
     }
 
+    fun switchProfile(id: String) {
+        if (id == Prefs.activeProfileId) return
+        Prefs.activateProfile(id)
+        select(tabs.filter { !it.private && it.profileId == id }.maxByOrNull { it.lastUsed })
+    }
+
+    fun backupTabs(): JSONObject {
+        val arr = JSONArray()
+        tabs.filter { !it.private && it.url.isNotBlank() && it.url != BLANK }.forEach { t ->
+            arr.put(JSONObject().put("url", t.url).put("title", t.title).put("desktop", t.desktop).put("space", t.space).put("profileId", t.profileId).put("used", t.lastUsed))
+        }
+        return JSONObject().put("tabs", arr)
+    }
+
+    fun prepareBackupRestore() {
+        restoringBackup = true
+        tabs.toList().forEach { t ->
+            Media.tabClosed(t)
+            runCatching { t.session?.close() }
+            t.session = null; t.port = null; t.darkReaderPort = null
+        }
+        tabs.clear(); current = null
+        closed.clear()
+        SessionStore.wipe()
+    }
+
+    fun cancelBackupRestore() { restoringBackup = false }
+
+    fun restoreBackupTabs(o: JSONObject) {
+        if (!restoringBackup) prepareBackupRestore()
+        val arr = o.optJSONArray("tabs") ?: JSONArray()
+        val now = System.currentTimeMillis()
+        for (i in 0 until arr.length()) {
+            val j = arr.optJSONObject(i) ?: continue
+            val url = j.optString("url").takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: continue
+            val profile = j.optString("profileId", "default").takeIf { id -> id == "default" || Prefs.profiles.any { it.id == id } } ?: "default"
+            val t = Tab(nextId++, false, url, initialTitle = j.optString("title"), profileId = profile)
+            t.desktop = j.optBoolean("desktop", Prefs.desktopDefault)
+            t.space = j.optLong("space", 0L).takeIf { space -> space == 0L || Prefs.spaces.any { it.id == space } } ?: 0L
+            t.lastUsed = j.optLong("used", now)
+            tabs += t
+        }
+        tabs.filter { it.profileId == Prefs.activeProfileId }.maxByOrNull { it.lastUsed }?.let { select(it) }
+        restoringBackup = false
+        save()
+    }
+
     /**
      * Picks what to focus after [closed] (which was current) leaves the list at [closedIndex]. A live parent tab
      * wins; otherwise the most recently used tab that is already awake, so switching back needs no restore. With
@@ -299,8 +349,8 @@ object Browser {
      */
     private fun chooseNextFocus(closed: Tab, closedIndex: Int): Tab? {
         val priv = closed.private
-        tabs.firstOrNull { it.id == closed.parentId && it.private == priv }?.let { return it }
-        val sameKind = tabs.filter { it.private == priv }
+        tabs.firstOrNull { it.id == closed.parentId && it.private == priv && it.profileId == closed.profileId }?.let { return it }
+        val sameKind = tabs.filter { it.private == priv && it.profileId == closed.profileId }
         if (sameKind.isEmpty()) return null
         sameKind.filter { it.session != null }.maxByOrNull { it.lastUsed }?.let { return it }
         return sameKind.minByOrNull { kotlin.math.abs(tabs.indexOf(it) - closedIndex) }
@@ -310,7 +360,7 @@ object Browser {
     private fun archive(t: Tab): Closed? {
         SessionStore.dropThumb(t.id)
         if (t.url.isBlank() || t.url == BLANK) { SessionStore.deleteState(t.id); return null }
-        val c = Closed(t.id, t.url, t.title, t.desktop, System.currentTimeMillis(), t.private, t.state)
+        val c = Closed(t.id, t.url, t.title, t.desktop, System.currentTimeMillis(), t.private, t.state, t.profileId)
         if (t.private || !t.url.startsWith("http")) { SessionStore.deleteState(t.id); return c }
         if (!Prefs.forget && t.stateDirty) t.state?.let { SessionStore.writeState(t.id, it.toString()) }
         closed.add(0, c)
@@ -322,7 +372,7 @@ object Browser {
     /** Brings a closed tab back where it was, with its history. */
     fun reopen(c: Closed, at: Int = tabs.size, select: Boolean = true, wake: Boolean = true): Tab {
         if (closed.remove(c)) saveClosed()
-        val t = Tab(nextId++, c.private, c.url, initialTitle = c.title)
+        val t = Tab(nextId++, c.private, c.url, initialTitle = c.title, profileId = c.profileId)
         t.desktop = c.desktop
         t.state = c.state ?: if (!c.private) parseState(SessionStore.readState(c.id)) else null
         t.stateDirty = t.state != null
@@ -333,17 +383,17 @@ object Browser {
         return t
     }
 
-    fun reopenLast() { closed.firstOrNull()?.let { reopen(it) } }
+    fun reopenLast() { closed.firstOrNull { it.profileId == Prefs.activeProfileId }?.let { reopen(it) } }
 
-    fun forgetClosed() {
-        closed.forEach { SessionStore.deleteState(it.id) }
-        closed.clear()
+    fun forgetClosed(profileId: String = Prefs.activeProfileId) {
+        closed.filter { it.profileId == profileId }.forEach { SessionStore.deleteState(it.id) }
+        closed.removeAll { it.profileId == profileId }
         saveClosed()
     }
 
     /** A second tab on the same page, with the same back/forward history. */
     fun duplicate(t: Tab): Tab {
-        val n = Tab(nextId++, t.private, t.url, initialTitle = t.title)
+        val n = Tab(nextId++, t.private, t.url, initialTitle = t.title, profileId = t.profileId)
         n.desktop = t.desktop
         n.state = (t.state ?: if (!t.private) parseState(SessionStore.readState(t.id)) else null)?.let { GeckoSession.SessionState(it) }
         n.stateDirty = n.state != null
@@ -368,7 +418,7 @@ object Browser {
     }
 
     fun closeAll(private: Boolean, undoable: Boolean = true) {
-        val gone = tabs.filter { it.private == private }
+        val gone = tabs.filter { it.private == private && it.profileId == Prefs.activeProfileId }
         val entries = gone.mapNotNull { t ->
             Media.tabClosed(t)
             val c = archive(t)
@@ -624,7 +674,7 @@ object Browser {
         val arr = JSONArray()
         for (t in tabs) {
             if (t.private || t.url.isBlank() || t.url == BLANK) continue
-            arr.put(JSONObject().put("id", t.id).put("url", t.url).put("title", t.title).put("desktop", t.desktop).put("used", t.lastUsed).put("icon", t.iconUrl ?: JSONObject.NULL).put("space", t.space))
+            arr.put(JSONObject().put("id", t.id).put("url", t.url).put("title", t.title).put("desktop", t.desktop).put("used", t.lastUsed).put("icon", t.iconUrl ?: JSONObject.NULL).put("space", t.space).put("profileId", t.profileId))
             // Only a tab whose state changed is written, and only its own file.
             if (t.stateDirty) { t.state?.let { SessionStore.writeState(t.id, it.toString()) }; t.stateDirty = false }
         }
@@ -636,7 +686,7 @@ object Browser {
     private fun saveClosed() {
         if (Prefs.forget) return
         val arr = JSONArray()
-        closed.forEach { arr.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("desktop", it.desktop).put("at", it.at)) }
+        closed.forEach { arr.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("desktop", it.desktop).put("at", it.at).put("profileId", it.profileId)) }
         SessionStore.writeClosed(arr.toString())
     }
 
@@ -679,7 +729,8 @@ object Browser {
                 val j = arr.getJSONObject(i)
                 val url = j.optString("url")
                 if (url.isBlank() || url == BLANK) continue
-                val t = Tab(j.getLong("id"), false, url, initialTitle = j.optString("title"))
+                val profileId = j.optString("profileId", "default").takeIf { id -> id == "default" || Prefs.profiles.any { it.id == id } } ?: "default"
+                val t = Tab(j.getLong("id"), false, url, initialTitle = j.optString("title"), profileId = profileId)
                 t.desktop = j.optBoolean("desktop")
                 t.lastUsed = j.optLong("used", now)
                 t.space = j.optLong("space", 0L)
@@ -692,13 +743,13 @@ object Browser {
             val cur = o.optLong("current", -1)
             // The tab that was in front may have been closed while Latch was away. Fall back to the most recently
             // used one instead of starting with nothing in front but a switcher full of tabs.
-            (tabs.firstOrNull { it.id == cur } ?: tabs.maxByOrNull { it.lastUsed })?.let { select(it) }
+            (tabs.firstOrNull { it.id == cur && it.profileId == Prefs.activeProfileId } ?: tabs.filter { it.profileId == Prefs.activeProfileId }.maxByOrNull { it.lastUsed })?.let { select(it) }
         }
         runCatching {
             val arr = JSONArray(SessionStore.readClosed() ?: return@runCatching)
             for (i in 0 until arr.length()) {
                 val j = arr.getJSONObject(i)
-                closed += Closed(j.getLong("id"), j.getString("url"), j.optString("title"), j.optBoolean("desktop"), j.optLong("at"))
+                closed += Closed(j.getLong("id"), j.getString("url"), j.optString("title"), j.optBoolean("desktop"), j.optLong("at"), profileId = j.optString("profileId", "default"))
                 keep += j.getLong("id")
                 nextId = maxOf(nextId, j.getLong("id") + 1)
             }
@@ -715,6 +766,7 @@ object Browser {
     private fun createSession(t: Tab): GeckoSession {
         val settings = GeckoSessionSettings.Builder()
             .usePrivateMode(t.private)
+            .apply { Prefs.profileContextId(t.profileId)?.let { contextId(it) } }
             .useTrackingProtection(Prefs.etp != 0)
             .suspendMediaWhenInactive(false)
             .userAgentMode(if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
@@ -777,7 +829,7 @@ object Browser {
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
                 // Gecko opens this session and loads [uri] into it itself.
-                val nt = Tab(nextId++, t.private, uri, parentId = t.id)
+                val nt = Tab(nextId++, t.private, uri, parentId = t.id, profileId = t.profileId)
                 nt.openedByPage = true
                 val ns = createSession(nt)
                 nt.session = ns
@@ -845,7 +897,7 @@ object Browser {
                 if (t.private) return GeckoResult.fromValue(false)
                 if (flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL == 0) return GeckoResult.fromValue(false)
                 if (flags and (GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE or GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT or GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR) != 0) return GeckoResult.fromValue(false)
-                HistoryStore.visit(url, t.title.takeIf { t.url == url })
+                HistoryStore.visit(url, t.title.takeIf { t.url == url }, t.profileId)
                 return GeckoResult.fromValue(true)
             }
         }
@@ -853,7 +905,7 @@ object Browser {
         s.contentDelegate = object : ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 t.title = title ?: ""
-                if (!t.private && title != null) HistoryStore.setTitle(t.url, title)
+                if (!t.private && title != null) HistoryStore.setTitle(t.url, title, t.profileId)
                 save()
             }
 

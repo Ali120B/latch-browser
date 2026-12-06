@@ -110,7 +110,7 @@ fun SearchSheetContent(
             if (isLink) "" else null
         } else readClip()
     }
-    LaunchedEffect(q) {
+    LaunchedEffect(q, Prefs.activeProfileId) {
         if (q.isEmpty()) { remote = emptyList(); local = emptyList(); return@LaunchedEffect }
         local = withContext(Dispatchers.IO) { runCatching { HistoryStore.search(q, 4) }.getOrDefault(emptyList()) }
         if (Prefs.suggestions && !private) { delay(140); remote = Net.suggestions(q) }
@@ -206,7 +206,7 @@ fun SearchSheetContent(
         Spacer(Modifier.height(18.dp))
     } else {
         Spacer(Modifier.height(10.dp))
-        val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
+        val openTabs = Browser.tabs.filter { it.profileId == Prefs.activeProfileId && (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
         // Each suggested search gets its own compact Browse for me action; never show it for private tabs or URLs.
         val canBrowse = !private && Prefs.browseForMe && q.isNotBlank() && !Search.isUrlLike(q)
         LazyColumn(Modifier.heightIn(max = 380.dp)) {

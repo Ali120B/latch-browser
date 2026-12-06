@@ -11,24 +11,31 @@ data class HistoryEntry(val url: String, val title: String, val visits: Int, val
 
 /** Simple SQLite browsing history. Writes go to a single background thread. */
 object HistoryStore {
-    private lateinit var helper: SQLiteOpenHelper
+    private lateinit var appContext: Context
+    private val helpers = HashMap<String, SQLiteOpenHelper>()
     private val io = Executors.newSingleThreadExecutor()
 
     /** Bumped whenever history changes so Compose screens can refresh. */
     val version = mutableIntStateOf(0)
 
     fun init(ctx: Context) {
-        if (::helper.isInitialized) return
-        helper = object : SQLiteOpenHelper(ctx.applicationContext, "history.db", null, 1) {
+        if (::appContext.isInitialized) return
+        appContext = ctx.applicationContext
+        helper("default")
+    }
+
+    private fun helper(profileId: String = Prefs.activeProfileId): SQLiteOpenHelper = synchronized(helpers) {
+        helpers.getOrPut(profileId) {
+            val filename = if (profileId == "default") "history.db" else "history_${profileId.filter { it.isLetterOrDigit() || it == '-' }}.db"
+            object : SQLiteOpenHelper(appContext, filename, null, 1) {
             override fun onCreate(db: SQLiteDatabase) {
                 db.execSQL("CREATE TABLE history(url TEXT PRIMARY KEY, title TEXT, visits INTEGER, last INTEGER)")
                 db.execSQL("CREATE INDEX idx_last ON history(last)")
             }
 
             override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {}
+            }.also { it.setWriteAheadLoggingEnabled(true) }
         }
-        // Write-ahead logging: recording a visit never blocks the address bar's history lookups (and vice versa).
-        helper.setWriteAheadLoggingEnabled(true)
     }
 
     private fun bump() { sitesStale = true; android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ } }
@@ -42,6 +49,7 @@ object HistoryStore {
     @Volatile private var sites: List<Pair<String, Double>> = emptyList()
     @Volatile private var sitesStale = true
     @Volatile private var sitesLoading = false
+    @Volatile private var sitesProfile = "default"
 
     /** Sites worth offering before there is any history. */
     private val known = listOf(
@@ -51,13 +59,15 @@ object HistoryStore {
 
     /** Rebuilds the list if history changed since it was built. Cheap to call often. */
     fun warmSites() {
-        if (!sitesStale || sitesLoading || !::helper.isInitialized) return
+        if (sitesProfile != Prefs.activeProfileId) { sitesProfile = Prefs.activeProfileId; sitesStale = true }
+        if (!sitesStale || sitesLoading || !::appContext.isInitialized) return
         sitesLoading = true
         io.execute {
             runCatching {
+                val db = helper(sitesProfile).readableDatabase
                 val now = System.currentTimeMillis()
                 val score = HashMap<String, Double>()
-                helper.readableDatabase.rawQuery("SELECT url,visits,last FROM history", null).use { c ->
+                db.rawQuery("SELECT url,visits,last FROM history", null).use { c ->
                     while (c.moveToNext()) {
                         val host = hostOf(c.getString(0)) ?: continue
                         val days = (now - c.getLong(2)) / 86_400_000.0
@@ -97,10 +107,10 @@ object HistoryStore {
         return typed + hit.substring(bare.length)
     }
 
-    fun visit(url: String, title: String?) {
+    fun visit(url: String, title: String?, profileId: String = Prefs.activeProfileId) {
         if (!url.startsWith("http")) return
         io.execute {
-            val db = helper.writableDatabase
+            val db = helper(profileId).writableDatabase
             val now = System.currentTimeMillis()
             db.execSQL(
                 "INSERT INTO history(url,title,visits,last) VALUES(?,?,1,?) " +
@@ -112,33 +122,84 @@ object HistoryStore {
         }
     }
 
-    fun setTitle(url: String, title: String) {
+    fun setTitle(url: String, title: String, profileId: String = Prefs.activeProfileId) {
         if (title.isBlank() || !url.startsWith("http")) return
         io.execute {
-            helper.writableDatabase.update("history", ContentValues().apply { put("title", title) }, "url=?", arrayOf(url))
+            helper(profileId).writableDatabase.update("history", ContentValues().apply { put("title", title) }, "url=?", arrayOf(url))
         }
     }
 
-    private fun query(sql: String, args: Array<String>): List<HistoryEntry> {
+    private fun query(sql: String, args: Array<String>, profileId: String = Prefs.activeProfileId): List<HistoryEntry> {
         val out = ArrayList<HistoryEntry>()
-        helper.readableDatabase.rawQuery(sql, args).use { c ->
+        helper(profileId).readableDatabase.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) out += HistoryEntry(c.getString(0), c.getString(1) ?: "", c.getInt(2), c.getLong(3))
         }
         return out
     }
 
-    fun recent(limit: Int = 50): List<HistoryEntry> =
-        query("SELECT url,title,visits,last FROM history ORDER BY last DESC LIMIT $limit", emptyArray())
+    fun recent(limit: Int = 50, profileId: String = Prefs.activeProfileId): List<HistoryEntry> =
+        query("SELECT url,title,visits,last FROM history ORDER BY last DESC LIMIT $limit", emptyArray(), profileId)
 
-    fun search(q: String, limit: Int = 6): List<HistoryEntry> {
+    fun search(q: String, limit: Int = 6, profileId: String = Prefs.activeProfileId): List<HistoryEntry> {
         val like = "%${q.replace("%", "")}%"
         return query(
             "SELECT url,title,visits,last FROM history WHERE url LIKE ? OR title LIKE ? ORDER BY visits DESC, last DESC LIMIT $limit",
-            arrayOf(like, like)
+            arrayOf(like, like), profileId
         )
     }
 
-    fun delete(url: String) = io.execute { helper.writableDatabase.delete("history", "url=?", arrayOf(url)); bump() }
-    fun clear() = io.execute { helper.writableDatabase.delete("history", null, null); bump() }
-    fun count(): Int = helper.readableDatabase.rawQuery("SELECT COUNT(*) FROM history", null).use { it.moveToFirst(); it.getInt(0) }
+    fun delete(url: String, profileId: String = Prefs.activeProfileId) = io.execute { helper(profileId).writableDatabase.delete("history", "url=?", arrayOf(url)); bump() }
+    fun clear(profileId: String = Prefs.activeProfileId) = io.execute { helper(profileId).writableDatabase.delete("history", null, null); bump() }
+    fun count(profileId: String = Prefs.activeProfileId): Int = helper(profileId).readableDatabase.rawQuery("SELECT COUNT(*) FROM history", null).use { it.moveToFirst(); it.getInt(0) }
+
+    fun flush() {
+        val done = java.util.concurrent.CountDownLatch(1)
+        io.execute { done.countDown() }
+        runCatching { done.await(2, java.util.concurrent.TimeUnit.SECONDS) }
+    }
+
+    fun exportAll(): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        val ids = listOf("default") + Prefs.profiles.map { it.id }
+        ids.forEach { profile ->
+            val entries = org.json.JSONArray()
+            helper(profile).readableDatabase.rawQuery("SELECT url,title,visits,last FROM history ORDER BY last DESC", null).use { c ->
+                while (c.moveToNext()) entries.put(org.json.JSONObject().put("url", c.getString(0)).put("title", c.getString(1)).put("visits", c.getInt(2)).put("last", c.getLong(3)))
+            }
+            out.put(org.json.JSONObject().put("profileId", profile).put("entries", entries))
+        }
+        return out
+    }
+
+    fun importAll(data: org.json.JSONArray) {
+        val done = java.util.concurrent.CountDownLatch(1)
+        var failure: Throwable? = null
+        io.execute {
+            try {
+                for (i in 0 until data.length()) {
+                    val profile = data.optJSONObject(i) ?: continue
+                    val id = profile.optString("profileId", "default").takeIf { p -> p == "default" || Prefs.profiles.any { it.id == p } } ?: continue
+                    val db = helper(id).writableDatabase
+                    val entries = profile.optJSONArray("entries") ?: continue
+                    db.beginTransaction()
+                    try {
+                        db.delete("history", null, null)
+                        for (j in 0 until entries.length()) {
+                            val row = entries.optJSONObject(j) ?: continue
+                            val values = ContentValues().apply {
+                                put("url", row.optString("url")); put("title", row.optString("title")); put("visits", row.optInt("visits", 1)); put("last", row.optLong("last"))
+                            }
+                            db.insertWithOnConflict("history", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                        }
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                }
+            } catch (e: Throwable) { failure = e }
+            finally { done.countDown() }
+        }
+        check(done.await(30, java.util.concurrent.TimeUnit.SECONDS)) { "History restore timed out." }
+        failure?.let { throw it }
+        sitesStale = true
+        android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ }
+    }
 }

@@ -156,7 +156,7 @@ object Vault {
         android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ }
     }
 
-    private fun save() {
+    private fun portableData(): JSONObject {
         val o = JSONObject()
         o.put("logins", JSONArray().apply {
             logins.forEach {
@@ -171,6 +171,34 @@ object Vault {
         o.put("addresses", JSONArray().apply {
             addresses.forEach { a -> put(JSONObject().put("guid", a.guid).put("fields", JSONObject(a.fields)).put("created", a.created)) }
         })
+        return o
+    }
+
+    /** Plaintext exists only inside the password-encrypted backup envelope. */
+    fun exportPortable(): JSONObject { awaitLoad(); return portableData() }
+
+    fun importPortable(o: JSONObject) {
+        awaitLoad()
+        _logins.clear(); _cards.clear(); _addresses.clear()
+        o.optJSONArray("logins")?.let { a -> for (i in 0 until a.length()) runCatching {
+            a.getJSONObject(i).run {
+                _logins += Login(getString("guid"), getString("origin"), optString("formActionOrigin").ifBlank { null }, optString("httpRealm").ifBlank { null }, optString("username"), optString("password"), optLong("created"), optLong("changed"), optLong("lastUsed"), optInt("timesUsed"))
+            }
+        } }
+        o.optJSONArray("cards")?.let { a -> for (i in 0 until a.length()) runCatching {
+            a.getJSONObject(i).run { _cards += Card(getString("guid"), optString("name"), optString("number"), optString("expMonth"), optString("expYear"), optLong("created")) }
+        } }
+        o.optJSONArray("addresses")?.let { a -> for (i in 0 until a.length()) runCatching {
+            a.getJSONObject(i).run {
+                val f = optJSONObject("fields") ?: JSONObject()
+                _addresses += Address(getString("guid"), f.keys().asSequence().associateWith { f.optString(it) }, optLong("created"))
+            }
+        } }
+        save()
+    }
+
+    private fun save() {
+        val o = portableData()
         runCatching {
             val tmp = File(file.parentFile, "$FILE.tmp")
             tmp.writeBytes(encrypt(o.toString().toByteArray(Charsets.UTF_8)))

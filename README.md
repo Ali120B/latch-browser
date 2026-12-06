@@ -14,7 +14,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/version-2.3.2-8E3F63?style=flat-square" alt="Version 2.3.2">
+<img src="https://img.shields.io/badge/version-2.3.3-8E3F63?style=flat-square" alt="Version 2.3.3">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -105,6 +105,14 @@ The answer sheet shows progress per page, the cited answer, numbered sources, th
 Up to five local, named, coloured tab groups, each with an optional emoji icon picked with your phone's own emoji keyboard.
 
 The row floats centred above the new-tab pill, the plus disappears at five, and **All** shows every space. Every tab card shows its space badge; each space has its own pins. Spaces are device-local: never synced, never in the widget, never in private mode.
+
+## Browser profiles
+
+Create up to five profiles from the top of **Settings**. Each profile has its own open tabs, browsing history, cookies, local storage and website permissions, so signing in to a site in one profile doesn't sign you in to the others. The original **Personal** profile keeps the existing browsing data. Private tabs stay temporary and are grouped with the profile that opened them.
+
+## Encrypted backup
+
+Choose **Settings › Backup & restore › Encrypted backup** to export or restore a password-protected file. It includes profiles, spaces and pins, settings, open tab addresses, local history, saved passwords, cards and addresses. The file uses a password-derived AES-GCM key; Firefox account sign-in and website cookies are not included, so those accounts need to be signed in again on a new phone. Keep the backup password safe: it cannot be recovered if lost.
 
 ## Installable web apps
 

@@ -476,7 +476,7 @@ private fun RecentCard() {
     val cs = MaterialTheme.colorScheme
     var recent by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     val v = HistoryStore.version.intValue
-    LaunchedEffect(v) { recent = withContext(Dispatchers.IO) { runCatching { HistoryStore.recent(30) }.getOrDefault(emptyList()) }.distinctBy { android.net.Uri.parse(it.url).host }.take(6) }
+    LaunchedEffect(v, Prefs.activeProfileId) { recent = withContext(Dispatchers.IO) { runCatching { HistoryStore.recent(30) }.getOrDefault(emptyList()) }.distinctBy { android.net.Uri.parse(it.url).host }.take(6) }
     if (recent.isEmpty()) return
     SectionLabel("Jump back in")
     Card {

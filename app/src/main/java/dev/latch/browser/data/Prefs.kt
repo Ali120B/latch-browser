@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,10 +18,13 @@ data class Pin(val url: String, val title: String, val space: Long = 0L)
 /** A named, colored tab group with its own pins. Never synced. */
 data class Space(val id: Long, val name: String, val color: Int, val emoji: String = "")
 
+data class BrowserProfile(val id: String, val name: String)
+
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
     private lateinit var sp: SharedPreferences
     private lateinit var appCtx: Context
+    private val delegates = mutableListOf<Pref<*>>()
 
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
@@ -41,10 +47,13 @@ object Prefs {
         neverSave.addAll(loadSet("neverSave"))
         awake.addAll(loadSet("awake"))
         loadHidden()
+        loadProfiles()
     }
 
     private class Pref<T>(val key: String, val def: T) : ReadWriteProperty<Any?, T> {
-        private val state by lazy {
+        private var backing: MutableState<T>? = null
+        init { Prefs.delegates += this }
+        private val state: MutableState<T> get() = backing ?: run {
             @Suppress("UNCHECKED_CAST")
             val v: T = when (def) {
                 is Boolean -> sp.getBoolean(key, def) as T
@@ -54,7 +63,21 @@ object Prefs {
                 is String -> (sp.getString(key, def) ?: def) as T
                 else -> def
             }
-            mutableStateOf(v)
+            mutableStateOf(v).also { backing = it }
+        }
+
+        fun refresh() {
+            backing?.value = read()
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun read(): T = when (def) {
+            is Boolean -> sp.getBoolean(key, def) as T
+            is Int -> sp.getInt(key, def) as T
+            is Long -> sp.getLong(key, def) as T
+            is Float -> sp.getFloat(key, def) as T
+            is String -> (sp.getString(key, def) ?: def) as T
+            else -> def
         }
 
         override fun getValue(thisRef: Any?, property: KProperty<*>): T = state.value
@@ -175,6 +198,89 @@ object Prefs {
     // Spaces: local-only tab groups (max 5), each with its own pins. activeSpace 0 means "All".
     val spaces = mutableStateListOf<Space>()
     var activeSpace by Pref("activeSpace", 0L)
+
+    val profiles = mutableStateListOf<BrowserProfile>()
+    var activeProfileId by mutableStateOf("default")
+        private set
+
+    fun loadProfiles() {
+        profiles.clear()
+        val arr = runCatching { JSONArray(sp.getString("browserProfiles", "[]")) }.getOrDefault(JSONArray())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.isNotBlank() && it != "default" } ?: continue
+            profiles += BrowserProfile(id, o.optString("name", "Profile").trim().take(24).ifBlank { "Profile" })
+        }
+        if (profiles.size > 4) {
+            profiles.removeAll(profiles.drop(4).toSet())
+            saveProfiles()
+        }
+        val all = listOf(BrowserProfile("default", "Personal")) + profiles
+        activeProfileId = sp.getString("activeProfileId", "default")?.takeIf { id -> all.any { it.id == id } } ?: "default"
+        sp.edit { putString("activeProfileId", activeProfileId) }
+    }
+
+    fun saveProfiles() {
+        val arr = JSONArray()
+        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        sp.edit { putString("browserProfiles", arr.toString()) }
+    }
+
+    fun createProfile(name: String): BrowserProfile? {
+        if (profiles.size >= 4) return null // default profile is included in the five-profile limit
+        val profile = BrowserProfile(java.util.UUID.randomUUID().toString(), name.trim().take(24).ifBlank { "Profile ${profiles.size + 2}" })
+        profiles += profile
+        saveProfiles()
+        return profile
+    }
+
+    fun activateProfile(id: String) {
+        if (id != "default" && profiles.none { it.id == id }) return
+        activeProfileId = id
+        sp.edit { putString("activeProfileId", id) }
+    }
+
+    fun profileName(id: String): String = if (id == "default") "Personal" else profiles.firstOrNull { it.id == id }?.name ?: "Personal"
+    fun profileContextId(id: String): String? = id.takeUnless { it == "default" }
+
+    /** Settings snapshot for the password-encrypted portable backup. Firefox sign-in state and updater state stay device-local. */
+    fun exportPreferences(): JSONObject {
+        val excluded = setOf("syncPersistedState", "syncEnabled", "syncLastAt", "syncEmail", "syncLoginMigrationEmail", "updateDownloadId", "updateDownloadVersion", "updateDownloadSize", "updateLastCheck", "updateVersion", "updateVersionCode", "updateApkUrl", "updateApkSize", "updateNotes", "updatePage")
+        val o = JSONObject()
+        sp.all.filterKeys { it !in excluded }.forEach { (k, v) ->
+            when (v) {
+                is Boolean, is Int, is Long, is Float, is String -> o.put(k, v)
+                is Set<*> -> o.put(k, JSONArray(v.filterIsInstance<String>()))
+            }
+        }
+        return o
+    }
+
+    fun importPreferences(o: JSONObject) {
+        val keep = sp.all.filterKeys { it.startsWith("update") || it in setOf("syncPersistedState", "syncEnabled", "syncLastAt", "syncEmail", "syncLoginMigrationEmail") }
+        sp.edit { clear() }
+        sp.edit {
+            keep.forEach { (k, v) -> when (v) { is Boolean -> putBoolean(k, v); is Int -> putInt(k, v); is Long -> putLong(k, v); is Float -> putFloat(k, v); is String -> putString(k, v) } }
+            o.keys().forEach { k ->
+                val v = o.opt(k)
+                when (v) {
+                    is Boolean -> putBoolean(k, v)
+                    is Int -> putInt(k, v)
+                    is Long -> putLong(k, v)
+                    is Double -> putFloat(k, v.toFloat())
+                    is String -> putString(k, v)
+                    is JSONArray -> putStringSet(k, (0 until v.length()).mapNotNull { v.optString(it) }.toSet())
+                }
+            }
+        }
+        delegates.forEach { it.refresh() }
+        loadPins(); loadSpaces(); loadZoom(); loadHidden();
+        fireproof.clear(); fireproof.addAll(loadSet("fireproof"))
+        fireNever.clear(); fireNever.addAll(loadSet("fireNever"))
+        neverSave.clear(); neverSave.addAll(loadSet("neverSave"))
+        awake.clear(); awake.addAll(loadSet("awake"))
+        loadProfiles()
+    }
 
     fun loadSpaces() {
         spaces.clear()

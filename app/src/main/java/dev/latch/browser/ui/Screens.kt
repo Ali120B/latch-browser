@@ -4,6 +4,8 @@ package dev.latch.browser.ui
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +83,7 @@ import dev.latch.browser.browser.Downloads
 import dev.latch.browser.browser.Engine
 import dev.latch.browser.browser.Search
 import dev.latch.browser.data.HistoryEntry
+import dev.latch.browser.data.EncryptedBackup
 import dev.latch.browser.data.HistoryStore
 import dev.latch.browser.data.Prefs
 import dev.latch.browser.net.Net
@@ -128,6 +131,17 @@ fun SettingsScreen(
     var burnDialog by remember { mutableStateOf(false) }
     var pinsDialog by remember { mutableStateOf(false) }
     var studio by remember { mutableStateOf(false) }
+    var profileMenu by remember { mutableStateOf(false) }
+    var profileDialog by remember { mutableStateOf(false) }
+    var profileName by remember { mutableStateOf("") }
+    var backupChoice by remember { mutableStateOf(false) }
+    var backupMode by remember { mutableStateOf(0) } // 1 export, 2 restore
+    var backupPasswordDialog by remember { mutableStateOf(false) }
+    var backupPassword by remember { mutableStateOf("") }
+    var backupPasswordAgain by remember { mutableStateOf("") }
+    var backupError by remember { mutableStateOf<String?>(null) }
+    var transferPassword by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val widgetSel = remember { mutableStateListOf<String>() }
     fun openPinsDialog() {
         widgetSel.clear()
@@ -136,26 +150,81 @@ fun SettingsScreen(
     }
     val cs = MaterialTheme.colorScheme
     fun apply() = Engine.applySettings()
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) {
+            val password = transferPassword
+            val tabs = Browser.backupTabs()
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { EncryptedBackup.create(password.toCharArray(), tabs).also { EncryptedBackup.write(activity.applicationContext, uri, it) } } }
+                    .onSuccess { Browser.host?.snack("Encrypted backup saved") }
+                    .onFailure { Browser.host?.snack(it.message ?: "Couldn't save the backup") }
+                transferPassword = ""
+            }
+        }
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val password = transferPassword
+            scope.launch {
+                runCatching {
+                    val data = withContext(Dispatchers.IO) { EncryptedBackup.read(EncryptedBackup.open(activity.applicationContext, uri), password.toCharArray()) }
+                    withContext(Dispatchers.Main) { EncryptedBackup.restorePreferences(data); Browser.prepareBackupRestore() }
+                    withContext(Dispatchers.IO) { EncryptedBackup.restoreHistory(data) }
+                    withContext(Dispatchers.Main) {
+                        EncryptedBackup.restoreVault(data)
+                        Engine.applySettings()
+                        EncryptedBackup.restoreTabs(data)
+                        Browser.applyUserAgent()
+                    }
+                }.onSuccess { Browser.host?.snack("Backup restored") }
+                    .onFailure { Browser.cancelBackupRestore(); Browser.host?.snack(it.message ?: "Couldn't restore this backup") }
+                transferPassword = ""
+            }
+        }
+    }
     LaunchedEffect(Unit) { Engine.refreshExtensions() }
 
     FullScreen("Settings", onBack) {
         LazyColumn(state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), modifier = Modifier.navigationBarsPadding()) {
-            if (updatePending()) {
-                item { UpdateCard(onOpenPage = { Browser.open(it, inNewTab = true); onBack() }) }
-                item { Spacer(Modifier.height(12.dp)) }
-            }
-            if (activity.isDefaultBrowser) item {
-                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(latchCorner(32.dp)), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MIcon(Sym.Check, null, tint = cs.primary)
-                        Spacer(Modifier.width(14.dp))
-                        Text("Latch is your default browser", style = MaterialTheme.typography.titleMedium)
+            item {
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth()) {
+                    Surface(
+                        onClick = { profileMenu = true },
+                        shape = RoundedCornerShape(latchCorner(28.dp)),
+                        color = cs.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+                                MIcon(Sym.Person, "Profile", Modifier.size(28.dp), tint = cs.onPrimaryContainer)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Text(Prefs.profileName(Prefs.activeProfileId), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            MIcon(Sym.KeyboardArrowDown, "Choose profile", tint = cs.onSurfaceVariant)
+                        }
+                    }
+                    DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
+                        (listOf(dev.latch.browser.data.BrowserProfile("default", "Personal")) + Prefs.profiles).forEach { profile ->
+                            DropdownMenuItem(
+                                text = { Text(profile.name) },
+                                leadingIcon = { MIcon(Sym.Person, null) },
+                                trailingIcon = { if (profile.id == Prefs.activeProfileId) MIcon(Sym.Check, null, tint = cs.primary) },
+                                onClick = { profileMenu = false; Browser.switchProfile(profile.id) },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Create new profile") },
+                            leadingIcon = { MIcon(Sym.Add, null) },
+                            enabled = Prefs.profiles.size < 4,
+                            onClick = { profileMenu = false; profileName = ""; profileDialog = true },
+                        )
                     }
                 }
-            } else item {
-                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(latchCorner(32.dp)), color = cs.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+            }
+            if (activity.defaultBrowserStatusKnown && !activity.isDefaultBrowser) item {
+                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(latchCorner(32.dp)), color = cs.primaryContainer, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
                     Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        // The real app icon: its background colour plus the adaptive foreground (72dp visible of 108dp).
                         Box(
                             Modifier.size(52.dp).clip(RoundedCornerShape(latchCorner(16.dp))).background(androidx.compose.ui.res.colorResource(dev.latch.browser.R.color.ic_bg)),
                             contentAlignment = Alignment.Center,
@@ -172,6 +241,10 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+            if (updatePending()) {
+                item { UpdateCard(onOpenPage = { Browser.open(it, inNewTab = true); onBack() }) }
+                item { Spacer(Modifier.height(12.dp)) }
             }
 
             item { SectionLabel("Appearance") }
@@ -415,7 +488,7 @@ fun SettingsScreen(
                 // Counted off the main thread: a long history made opening Settings stutter.
                 var pages by remember { mutableStateOf<Int?>(null) }
                 val hv = HistoryStore.version.intValue
-                LaunchedEffect(hv) { pages = withContext(Dispatchers.IO) { runCatching { HistoryStore.count() }.getOrDefault(0) } }
+                LaunchedEffect(hv, Prefs.activeProfileId) { pages = withContext(Dispatchers.IO) { runCatching { HistoryStore.count() }.getOrDefault(0) } }
                 ClickRow("History", pages?.let { "$it pages" } ?: "Pages you've visited", 1, 5) { onOpen(Screen.History) }
             }
             item { ClickRow("Downloads", "${Downloads.all().size} files", 2, 5) { onOpen(Screen.Downloads) } }
@@ -438,6 +511,9 @@ fun SettingsScreen(
                     0, 1,
                 ) { onOpen(Screen.Sync) }
             }
+
+            item { SectionLabel("Backup & restore") }
+            item { ClickRow("Encrypted backup", "Profiles, settings, history and saved passwords", 0, 1) { backupChoice = true } }
 
             item { SectionLabel("Advanced") }
             item {
@@ -470,6 +546,69 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (profileDialog) AlertDialog(
+        onDismissRequest = { profileDialog = false },
+        title = { Text("Create profile") },
+        text = {
+            Column {
+                Text("Profiles keep tabs, sign-ins, site data and history separate.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(profileName, { profileName = it.take(24) }, label = { Text("Profile name") }, singleLine = true)
+                Text("${Prefs.profiles.size + 1} of 5 profiles", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                Prefs.createProfile(profileName)?.let { Browser.switchProfile(it.id) }
+                profileDialog = false
+            }, enabled = profileName.isNotBlank() && Prefs.profiles.size < 4) { Text("Create") }
+        },
+        dismissButton = { TextButton({ profileDialog = false }) { Text("Cancel") } },
+    )
+
+    if (backupChoice) AlertDialog(
+        onDismissRequest = { backupChoice = false },
+        title = { Text("Encrypted backup") },
+        text = {
+            Text("Export or restore profiles, settings, open tab addresses, history, and saved passwords. Restore replaces those items on this device. The file is encrypted with a password you choose. Website sign-ins and Firefox account credentials aren't included.")
+        },
+        confirmButton = { TextButton({ backupChoice = false; backupMode = 1; backupError = null; backupPasswordDialog = true }) { Text("Export") } },
+        dismissButton = { TextButton({ backupChoice = false; backupMode = 2; backupError = null; backupPasswordDialog = true }) { Text("Restore") } },
+    )
+
+    if (backupPasswordDialog) AlertDialog(
+        onDismissRequest = { backupPasswordDialog = false; backupPassword = ""; backupPasswordAgain = "" },
+        title = { Text(if (backupMode == 1) "Protect the backup" else "Unlock the backup") },
+        text = {
+            Column {
+                Text(if (backupMode == 1) "Use at least 8 characters. You'll need this password to restore the file." else "Enter the password used when this backup was created.")
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(backupPassword, { backupPassword = it; backupError = null }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                if (backupMode == 1) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(backupPasswordAgain, { backupPasswordAgain = it; backupError = null }, label = { Text("Confirm password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                }
+                backupError?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    backupPassword.length < 8 -> backupError = "Use at least 8 characters."
+                    backupMode == 1 && backupPassword != backupPasswordAgain -> backupError = "The passwords don't match."
+                    else -> {
+                        transferPassword = backupPassword
+                        backupPasswordDialog = false
+                        if (backupMode == 1) exportBackup.launch("Latch-backup-${System.currentTimeMillis()}.latchbackup")
+                        else importBackup.launch(arrayOf("application/octet-stream", "*/*"))
+                        backupPassword = ""; backupPasswordAgain = ""
+                    }
+                }
+            }) { Text(if (backupMode == 1) "Choose file" else "Select file") }
+        },
+        dismissButton = { TextButton({ backupPasswordDialog = false; backupPassword = ""; backupPasswordAgain = "" }) { Text("Cancel") } },
+    )
 
     if (engineDialog) AlertDialog(
         onDismissRequest = { engineDialog = false },
@@ -676,7 +815,7 @@ private fun AccSwatch(index: Int) {
 private fun FireOnDialog(onDone: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val open = remember {
-        Browser.tabs.filter { !it.private }.map { dev.latch.browser.browser.Fire.siteOf(it.url) }
+        Browser.tabs.filter { it.profileId == Prefs.activeProfileId && !it.private }.map { dev.latch.browser.browser.Fire.siteOf(it.url) }
             .filter { it.isNotBlank() && it !in Prefs.fireproof }.distinct()
     }
     val keep = remember { mutableStateListOf<String>() }
@@ -855,7 +994,7 @@ fun HistoryScreen(onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     val v = HistoryStore.version.intValue
-    LaunchedEffect(query, v) {
+    LaunchedEffect(query, v, Prefs.activeProfileId) {
         items = withContext(Dispatchers.IO) { if (query.isBlank()) HistoryStore.recent(500) else HistoryStore.search(query, 300) }
     }
     var confirm by remember { mutableStateOf(false) }
@@ -868,8 +1007,8 @@ fun HistoryScreen(onBack: () -> Unit) {
                 )
             }
             // Tabs you closed, newest first: tap one and it comes back with its back/forward history.
-            if (query.isBlank() && Browser.closed.isNotEmpty()) {
-                val shut = Browser.closed.take(8)
+            val shut = Browser.closed.filter { it.profileId == Prefs.activeProfileId }.take(8)
+            if (query.isBlank() && shut.isNotEmpty()) {
                 item(key = "closed") { SectionLabel("Recently closed tabs") }
                 itemsIndexed(shut, key = { _, c -> "c${c.id}" }) { i, c ->
                     val host = android.net.Uri.parse(c.url).host?.removePrefix("www.") ?: ""

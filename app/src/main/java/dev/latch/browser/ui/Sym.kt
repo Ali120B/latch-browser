@@ -43,6 +43,7 @@ object Sym {
     const val Notifications = "\uE7F5" // notifications
     const val OpenInBrowser = "\uE89D" // open_in_browser
     const val OpenInNew = "\uE89E" // open_in_new
+    const val Person = "\uE7FD" // person
     const val Password = "\uF042" // password
     const val PictureAsPdf = "\uE415" // picture_as_pdf
     const val Print = "\uE8AD" // print

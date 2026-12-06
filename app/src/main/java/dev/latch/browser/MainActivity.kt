@@ -310,12 +310,14 @@ class MainActivity : ComponentActivity(), Host {
     /** Whether Latch currently handles web links. Refreshed every time the app comes back to the foreground. */
     var isDefaultBrowser by mutableStateOf(false)
         private set
+    var defaultBrowserStatusKnown by mutableStateOf(false)
+        private set
 
     override fun onResume() {
         super.onResume()
         // Asking the package manager who the default browser is costs a few milliseconds of the first frame;
         // only Settings shows the answer, so it's looked up after the frame is out.
-        window.decorView.post { isDefaultBrowser = checkDefaultBrowser() }
+        window.decorView.post { isDefaultBrowser = checkDefaultBrowser(); defaultBrowserStatusKnown = true }
         dev.latch.browser.update.Updater.init(this)
         dev.latch.browser.update.Updater.refreshDownloadState()
         dev.latch.browser.update.Updater.checkIfDue()
@@ -324,7 +326,7 @@ class MainActivity : ComponentActivity(), Host {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 7) isDefaultBrowser = checkDefaultBrowser()
+        if (requestCode == 7) { isDefaultBrowser = checkDefaultBrowser(); defaultBrowserStatusKnown = true }
     }
 
     private fun checkDefaultBrowser(): Boolean {

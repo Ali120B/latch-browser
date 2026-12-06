@@ -461,7 +461,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
     var perms by remember { mutableStateOf<List<PermissionDelegate.ContentPermission>>(emptyList()) }
     var refresh by remember { mutableIntStateOf(0) }
     LaunchedEffect(tab.url, refresh) {
-        Engine.runtime.storageController.getPermissions(tab.url, tab.private).accept { perms = it?.filter { p -> p.permission != PermissionDelegate.PERMISSION_TRACKING } ?: emptyList() }
+        Engine.runtime.storageController.getPermissions(tab.url, Prefs.profileContextId(tab.profileId), tab.private).accept { perms = it?.filter { p -> p.permission != PermissionDelegate.PERMISSION_TRACKING } ?: emptyList() }
     }
     val sec = tab.security
     Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {

@@ -156,7 +156,7 @@ fun LatchRoot(activity: MainActivity) {
                 if (home == null) sheet = Sheet.Search()
                 else {
                     // Reuse a restored homepage tab: opening a fresh one on every launch would pile them up.
-                    val existing = Browser.tabs.firstOrNull { it.url.trimEnd('/') == home.trimEnd('/') }
+                    val existing = Browser.tabs.firstOrNull { it.profileId == Prefs.activeProfileId && it.url.trimEnd('/') == home.trimEnd('/') }
                     if (existing != null) Browser.select(existing) else Browser.newTab(home)
                 }
             }
@@ -168,7 +168,8 @@ fun LatchRoot(activity: MainActivity) {
         if (MainActivity.openedFromIntent > 0) { sheet = null; switcher = false; screen = Screen.None; finding = false }
     }
     // With a homepage set there's no empty home screen: show the page whenever no tab is open.
-    LaunchedEffect(Browser.current == null, switcher, Prefs.homeMode, Prefs.homeUrl) {
+    LaunchedEffect(Browser.current == null, switcher, Prefs.homeMode, Prefs.homeUrl, Browser.restoringBackup) {
+        if (Browser.restoringBackup) return@LaunchedEffect
         val home = homepageUrl()
         if (Browser.current == null && !switcher && home != null) Browser.newTab(home)
     }
@@ -414,7 +415,7 @@ fun LatchRoot(activity: MainActivity) {
                 hidden = { hide.value },
                 onBarHeight = { barPx.intValue = it },
                 tab = tab,
-                tabCount = Browser.tabs.count { it.private == (tab?.private == true) },
+                tabCount = Browser.tabs.count { it.profileId == Prefs.activeProfileId && it.private == (tab?.private == true) },
                 onTabs = { openSwitcher() },
                 onTabsLong = { tab?.let { Browser.close(it) } },
                 onNew = { openNew(tab?.private == true) },
@@ -424,7 +425,7 @@ fun LatchRoot(activity: MainActivity) {
                     // Several steps can fire before the (async) thumbnail capture finishes, so step from
                     // the tab we're already heading to rather than the one still on screen.
                     val cur = Browser.current
-                    val list = Browser.tabs.filter { it.private == (cur?.private == true) }
+                    val list = Browser.tabs.filter { it.profileId == Prefs.activeProfileId && it.private == (cur?.private == true) }
                     val i = list.indexOfFirst { it.id == (swipeTarget[0] ?: Browser.currentId) }
                     list.getOrNull(i + dir)?.let { target ->
                         swipeTarget[0] = target.id
