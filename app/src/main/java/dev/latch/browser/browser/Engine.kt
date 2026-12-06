@@ -148,14 +148,32 @@ object Engine {
     // ---------------------------------------------------------------- ad blocker (bundled uBlock Origin)
 
     /**
-     * The user agent websites see: Firefox's own (mobile, or desktop for "Desktop site"),
-     * with "Latch/<version>" appended — the same way Edge adds "Edg/".
+     * The user agent websites see: Firefox's own (mobile, or desktop for "Desktop site"), with
+     * "Latch/<version>" appended when the user asks for it. Google's sign-in and account pages get a stock
+     * mobile Firefox UA: they refuse unknown browser tokens, and they refuse desktop sign-in outright.
      */
-    fun userAgent(desktop: Boolean): String {
+    private val GOOGLE_HOSTS = listOf(
+        "google.com", "youtube.com", "youtu.be", "youtube-nocookie.com", "gstatic.com", "googleusercontent.com",
+        "googleapis.com", "ggpht.com", "googlevideo.com", "ytimg.com",
+    )
+    private val GOOGLE_AUTH_HOSTS = setOf("accounts.google.com", "accounts.youtube.com", "consent.google.com", "myaccount.google.com")
+    private val GOOGLE_TLD = Regex("(^|\\.)google\\.[a-z]{2,}(\\.[a-z]{2,})?$")
+
+    private fun hostOf(url: String?): String? =
+        url?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }?.lowercase()
+
+    fun isGoogleHost(url: String?): Boolean {
+        val h = hostOf(url) ?: return false
+        return GOOGLE_TLD.matches(h) || GOOGLE_HOSTS.any { h == it || h.endsWith(".$it") }
+    }
+
+    fun userAgent(desktop: Boolean, url: String? = null): String {
         val v = org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION.substringBefore('.') + ".0"
-        val base = if (desktop) "Mozilla/5.0 (X11; Linux x86_64; rv:$v) Gecko/20100101 Firefox/$v"
+        val google = isGoogleHost(url)
+        val forceMobile = hostOf(url) in GOOGLE_AUTH_HOSTS
+        val base = if (desktop && !forceMobile) "Mozilla/5.0 (X11; Linux x86_64; rv:$v) Gecko/20100101 Firefox/$v"
             else GeckoSession.getDefaultUserAgent()
-        return if (Prefs.uaLatch) "$base Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}" else base
+        return if (Prefs.uaLatch && !google) "$base Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}" else base
     }
 
     const val UBO_ID = "uBlock0@raymondhill.net"

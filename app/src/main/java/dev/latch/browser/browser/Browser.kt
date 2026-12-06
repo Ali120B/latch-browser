@@ -478,14 +478,14 @@ object Browser {
         t.session?.settings?.apply {
             setUserAgentMode(if (on) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             setViewportMode(if (on) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
-            setUserAgentOverride(Engine.userAgent(on))
+            setUserAgentOverride(Engine.userAgent(on, t.url))
         }
         t.session?.reload()
     }
 
     /** Re-applies the user agent to every open tab (after the Latch-in-user-agent setting changes). */
     fun applyUserAgent() {
-        tabs.forEach { t -> t.session?.settings?.setUserAgentOverride(Engine.userAgent(t.desktop)) }
+        tabs.forEach { t -> t.session?.settings?.setUserAgentOverride(Engine.userAgent(t.desktop, t.url)) }
     }
 
     fun setZoom(t: Tab, z: Float) {
@@ -785,7 +785,7 @@ object Browser {
             .suspendMediaWhenInactive(false)
             .userAgentMode(if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
-            .userAgentOverride(Engine.userAgent(t.desktop))
+            .userAgentOverride(Engine.userAgent(t.desktop, t.url))
             .build()
         val s = GeckoSession(settings)
         t.trackingProtection = Prefs.etp != 0
@@ -804,6 +804,9 @@ object Browser {
                 t.url = url
                 if (t.private) dev.latch.browser.net.Net.keepOffDisk(hostOf(url)) else Prefs.touch(Fire.siteOf(url))
                 if (hostChanged) { t.themeColor = null; t.iconUrl = null; t.zoom = Prefs.zoomFor(t.host) }
+                // Keep the UA right across Google sign-in redirects, even from a desktop-mode tab.
+                val ua = Engine.userAgent(t.desktop, url)
+                if (session.settings.userAgentOverride != ua) session.settings.userAgentOverride = ua
                 save()
             }
 
@@ -811,6 +814,10 @@ object Browser {
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }
 
             override fun onLoadRequest(session: GeckoSession, request: NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
+                // Set this before allowing the load: Google refuses sign-in pages reached with a desktop or
+                // unfamiliar UA, and redirects to accounts.google.com arrive here first.
+                val ua = Engine.userAgent(t.desktop, request.uri)
+                if (session.settings.userAgentOverride != ua) session.settings.userAgentOverride = ua
                 // Firefox Accounts redirect: complete sign-in instead of loading the success page.
                 if (dev.latch.browser.sync.FirefoxSync.interceptAuthRedirect(request.uri)) {
                     // The sign-in tab has done its job; close it once the code is consumed.
@@ -845,6 +852,7 @@ object Browser {
                 // Gecko opens this session and loads [uri] into it itself.
                 val nt = Tab(nextId++, t.private, uri, parentId = t.id, profileId = t.profileId)
                 nt.openedByPage = true
+                nt.desktop = t.desktop
                 val ns = createSession(nt)
                 nt.session = ns
                 val idx = tabs.indexOf(t)

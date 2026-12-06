@@ -546,7 +546,7 @@ fun SettingsScreen(
                 ) { Prefs.experimentalWeb = it; apply() }
             }
             item {
-                ToggleRow("Show Latch in user agent", Prefs.uaLatch, 1, 4, "Websites see “Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}” after Firefox. Turn off if a site misbehaves.") {
+                ToggleRow("Show Latch in user agent", Prefs.uaLatch, 1, 4, "Websites see “Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}” after Firefox. Off by default: Google and some sites reject unknown browser tokens.") {
                     Prefs.uaLatch = it; Browser.applyUserAgent()
                 }
             }

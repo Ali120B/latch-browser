@@ -30,6 +30,14 @@ object Prefs {
         if (::sp.isInitialized) return
         sp = ctx.applicationContext.getSharedPreferences("latch", Context.MODE_PRIVATE)
         appCtx = ctx.applicationContext
+        // 2.3.6: Google rejects the "Latch" browser token on sign-in and some of its pages, so send Firefox's
+        // own user agent by default. The setting stays for anyone who wants the token back.
+        if (!sp.contains("uaCompat236")) {
+            sp.edit {
+                putBoolean("uaCompat236", true)
+                putBoolean("uaLatch", false)
+            }
+        }
         // 1.7 and earlier used this for website text (Gecko's font size factor). It now belongs to Latch's own
         // UI, so reset the old value once instead of silently shrinking websites after the update.
         if (!sp.contains("uiTextScale")) {
@@ -155,7 +163,7 @@ object Prefs {
     var desktopDefault by Pref("desktopDefault", false)
     var fontScale by Pref("fontScale", 1f)
     var remoteDebugging by Pref("remoteDebugging", false)
-    var uaLatch by Pref("uaLatch", true)                // append "Latch/<version>" to the user agent
+    var uaLatch by Pref("uaLatch", false)               // append "Latch/<version>" to the user agent
     var autoHideBar by Pref("autoHideBar", false)  // slide the bottom bar away while scrolling down a page
     var aiSummary by Pref("aiSummary", 0)          // 0 ask, 1 use AI (Pollinations), 2 on-device only
     var browseForMe by Pref("browseForMe", true)   // show the Browse for me pill on the search sheet

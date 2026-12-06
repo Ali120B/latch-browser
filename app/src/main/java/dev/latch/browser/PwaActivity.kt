@@ -101,7 +101,7 @@ class PwaActivity : ComponentActivity() {
             .usePrivateMode(false)
             .useTrackingProtection(Prefs.etp != 0)
             .suspendMediaWhenInactive(false)
-            .userAgentOverride(Engine.userAgent(false))
+            .userAgentOverride(Engine.userAgent(false, pwa.startUrl))
             .build()
         val s = GeckoSession(settings)
         session = s
