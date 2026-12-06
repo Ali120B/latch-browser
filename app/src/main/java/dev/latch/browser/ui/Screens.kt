@@ -69,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import dev.latch.browser.MainActivity
 import dev.latch.browser.browser.AiSummary
 import dev.latch.browser.browser.Browser
@@ -138,6 +140,7 @@ fun SettingsScreen(
     var profileHue by remember { mutableStateOf(340f) }
     var profileSat by remember { mutableStateOf(0.6f) }
     var profileVal by remember { mutableStateOf(0.85f) }
+    var profileCustom by remember { mutableStateOf(false) }
     var profileToDelete by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
     var backupChoice by remember { mutableStateOf(false) }
     var backupMode by remember { mutableStateOf(0) } // 1 export, 2 restore
@@ -204,10 +207,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val activeTint = Prefs.profileColor(Prefs.activeProfileId)?.let { Color(it.toInt()) }
-                            Box(Modifier.size(42.dp).clip(CircleShape).background(activeTint ?: cs.primaryContainer), contentAlignment = Alignment.Center) {
-                                MIcon(Sym.Person, "Profile", Modifier.size(28.dp), tint = if (activeTint != null) Color.White else cs.onPrimaryContainer)
-                            }
+                            ProfileAvatar(Prefs.profileColor(Prefs.activeProfileId) ?: 0L, 42.dp)
                             Spacer(Modifier.width(14.dp))
                             Text(Prefs.profileName(Prefs.activeProfileId), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             MIcon(Sym.KeyboardArrowDown, "Choose profile", tint = cs.onSurfaceVariant)
@@ -215,10 +215,9 @@ fun SettingsScreen(
                     }
                     DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
                         (listOf(dev.latch.browser.data.BrowserProfile("default", "Personal")) + Prefs.profiles).forEach { profile ->
-                            val tint = profile.color.takeIf { it != 0L }?.let { Color(it.toInt()) }
                             DropdownMenuItem(
                                 text = { Text(profile.name) },
-                                leadingIcon = { MIcon(Sym.Person, null, tint = tint ?: cs.onSurfaceVariant) },
+                                leadingIcon = { ProfileAvatar(profile.color, 28.dp) },
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (profile.id == Prefs.activeProfileId) MIcon(Sym.Check, null, tint = cs.primary)
@@ -239,6 +238,7 @@ fun SettingsScreen(
                                 profileName = ""
                                 profileColor = 0L
                                 profileHue = 340f; profileSat = 0.6f; profileVal = 0.85f
+                                profileCustom = false
                                 profileDialog = true
                             },
                         )
@@ -266,7 +266,7 @@ fun SettingsScreen(
                 }
             }
             if (updatePending()) {
-                item { UpdateCard(onOpenPage = { Browser.open(it, inNewTab = true); onBack() }) }
+                item { UpdateCard(onOpenPage = { Browser.open(it, inNewTab = true); onBack() }, modifier = Modifier.padding(top = 12.dp)) }
                 item { Spacer(Modifier.height(12.dp)) }
             }
 
@@ -582,22 +582,31 @@ fun SettingsScreen(
                 Text("Icon colour", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeAccents.forEach { c ->
-                        ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, profileColor) { profileColor = it }
+                    ThemeAccents.take(4).forEach { c ->
+                        ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, profileColor) { profileColor = it; profileCustom = false }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color.hsv(profileHue, profileSat, profileVal)))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Custom colour", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeAccents.drop(4).forEach { c ->
+                        ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, profileColor) { profileColor = it; profileCustom = false }
+                    }
+                    ProfileCustomSwatch(profileCustom) { profileCustom = true; setProfileHsv() }
                 }
-                Text("Hue · ${Math.round(profileHue)}°", style = MaterialTheme.typography.bodySmall)
-                Slider(value = profileHue, onValueChange = { profileHue = it; setProfileHsv() }, valueRange = 0f..360f)
-                Text("Saturation · ${Math.round(profileSat * 100)}%", style = MaterialTheme.typography.bodySmall)
-                Slider(value = profileSat, onValueChange = { profileSat = it; setProfileHsv() }, valueRange = 0f..1f)
-                Text("Brightness · ${Math.round(profileVal * 100)}%", style = MaterialTheme.typography.bodySmall)
-                Slider(value = profileVal, onValueChange = { profileVal = it; setProfileHsv() }, valueRange = 0.2f..1f)
+                if (profileCustom) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProfileAvatar(profileColor, 28.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Custom colour", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Hue · ${Math.round(profileHue)}°", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = profileHue, onValueChange = { profileHue = it; setProfileHsv() }, valueRange = 0f..360f)
+                    Text("Saturation · ${Math.round(profileSat * 100)}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = profileSat, onValueChange = { profileSat = it; setProfileHsv() }, valueRange = 0f..1f)
+                    Text("Brightness · ${Math.round(profileVal * 100)}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = profileVal, onValueChange = { profileVal = it; setProfileHsv() }, valueRange = 0.2f..1f)
+                }
                 Text("${Prefs.profiles.size + 1} of 5 profiles", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
         },
@@ -866,6 +875,31 @@ private fun AccSwatch(index: Int) {
     ) {
         if (index == 0) Text("A", style = MaterialTheme.typography.titleMedium, color = Color.White)
         else if (selected) MIcon(Sym.Check, "Selected accent", Modifier.size(20.dp), tint = Color.White)
+    }
+}
+
+@Composable
+private fun ProfileAvatar(color: Long, size: Dp) {
+    val cs = MaterialTheme.colorScheme
+    val tint = color.takeIf { it != 0L }?.let { Color(it.toInt()) }
+    Box(
+        Modifier.size(size).clip(CircleShape).background(tint ?: cs.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        MIcon(Sym.Person, null, Modifier.size(size * 0.62f), tint = if (tint != null) Color.White else cs.onPrimaryContainer)
+    }
+}
+
+@Composable
+private fun ProfileCustomSwatch(selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(CircleShape)
+            .background(Brush.sweepGradient(listOf(Color(0xFFE57373), Color(0xFFFFD54F), Color(0xFF81C784), Color(0xFF4FC3F7), Color(0xFFBA68C8), Color(0xFFE57373))))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) MIcon(Sym.Check, "Custom colour selected", Modifier.size(18.dp), tint = Color.White)
+        else Text("＋", style = MaterialTheme.typography.titleSmall, color = Color.White)
     }
 }
 
