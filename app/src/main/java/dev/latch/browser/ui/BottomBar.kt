@@ -96,7 +96,6 @@ fun BottomBar(
                     },
                 ) { change, drag -> change.consume(); dx += drag.x; dy += drag.y }
             }
-            .navigationBarsPadding()
     ) {
       // Slides down behind the navigation bar as `hidden` goes 0 → 1: the bar is laid out at full height and
       // this box reports (and clips to) only the part still showing.
@@ -109,7 +108,10 @@ fun BottomBar(
                 layout(p.width, visible) { p.place(0, 0) }
             }
       ) {
-       Box(Modifier.fillMaxWidth().onSizeChanged { onBarHeight(it.height) }) {
+       // The navigation-bar inset is part of the sliding content, so when the bar is fully hidden neither
+       // its buttons nor its background leave a strip behind.
+       Column(Modifier.navigationBarsPadding()) {
+        Box(Modifier.fillMaxWidth().onSizeChanged { onBarHeight(it.height) }) {
         // Top edge: an expressive wavy progress bar, only while the page is loading. It floats over the
         // row's top margin, so the buttons stay vertically centred in the bar.
         Box(Modifier.fillMaxWidth().height(10.dp).align(Alignment.TopCenter), contentAlignment = Alignment.Center) {
@@ -182,6 +184,7 @@ fun BottomBar(
                 contentAlignment = Alignment.Center,
             ) { MIcon(Sym.KeyboardArrowUp, "Menu", Modifier.size(36.dp), tint = if (private) cs.onTertiaryContainer else cs.onSurface) }
         }
+       }
        }
       }
     }

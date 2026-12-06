@@ -292,16 +292,16 @@ fun LatchRoot(activity: MainActivity) {
     val barPx = remember(density) { mutableIntStateOf(with(density) { 82.dp.roundToPx() }) }
     val navBarInsets = WindowInsets.navigationBars
     val navInsetPx = remember(density) { navBarInsets.getBottom(density) }
-    val reservedBarHeight = with(density) { (if (barShown) barPx.intValue + navInsetPx else 0).toDp() }
+    val reservedBarPx = if (barShown) barPx.intValue + navInsetPx else 0
     val hide = animateFloatAsState(
         if (collapsible && tab != null && Browser.barHidden && sheet == null && !finding && !switcher && screen == Screen.None) 1f else 0f,
         MaterialTheme.motionScheme.defaultEffectsSpec(), label = "barHide",
     )
-    LaunchedEffect(gecko, collapsible, barPx.intValue) {
+    LaunchedEffect(gecko, collapsible, reservedBarPx) {
         val gv = gecko ?: return@LaunchedEffect
-        gv.setDynamicToolbarMaxHeight(if (collapsible) barPx.intValue else 0)
+        gv.setDynamicToolbarMaxHeight(if (collapsible) reservedBarPx else 0)
         if (!collapsible) { gv.setVerticalClipping(0); return@LaunchedEffect }
-        snapshotFlow { (barPx.intValue * hide.value.coerceIn(0f, 1f)).roundToInt() }.collect { gv.setVerticalClipping(-it) }
+        snapshotFlow { (reservedBarPx * hide.value.coerceIn(0f, 1f)).roundToInt() }.collect { gv.setVerticalClipping(-it) }
     }
 
     androidx.compose.material3.Surface(color = cs.surface, contentColor = cs.onSurface, modifier = Modifier.fillMaxSize()) {
@@ -355,7 +355,7 @@ fun LatchRoot(activity: MainActivity) {
                     // The layer is only attached while a tab swipe is animating. Keeping a graphicsLayer on the
                     // GeckoView permanently forces an extra compositing pass and made scrolling feel heavy.
                     modifier = pageModifier.layout { m, c ->
-                        val extra = if (collapsible) (barPx.intValue * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else 0
+                        val extra = if (collapsible) (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else 0
                         val h = c.maxHeight + extra
                         val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                         layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
@@ -406,7 +406,16 @@ fun LatchRoot(activity: MainActivity) {
                     LoginBar(offer, Modifier.align(Alignment.BottomCenter))
                 }
             }
-            if (barShown) Spacer(Modifier.height(reservedBarHeight))
+            if (barShown) Spacer(
+                Modifier.layout { measurable, constraints ->
+                    // The bar's reserved space collapses with the hide animation, so the page grows into it
+                    // instead of leaving a black strip behind. Read in layout, not composition: no recompose
+                    // per animation frame, and GeckoView's measured height stays constant (see pageModifier).
+                    val h = if (collapsible) (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else reservedBarPx
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                }
+            )
         }
 
         if (barShown) {
