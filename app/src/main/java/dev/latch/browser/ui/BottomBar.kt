@@ -71,6 +71,7 @@ fun BottomBar(
     onSwipe: (Int) -> Unit,
     hidden: () -> Float = { 0f },
     onBarHeight: (Int) -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val private = tab?.private == true
@@ -80,7 +81,7 @@ fun BottomBar(
     val target = solid.copy(alpha = Prefs.barOpacity.coerceIn(0.45f, 1f)).compositeOver(cs.primaryContainer)
     val bg = animateColorAsState(target, label = "bar")
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             // The bar's tint animates independently; keep each frame in the draw phase instead of
             // recomposing its buttons and progress indicator for every intermediate color.

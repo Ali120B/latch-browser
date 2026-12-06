@@ -1,16 +1,25 @@
 package dev.latch.browser.update
 
 import android.Manifest
+import android.app.DownloadManager
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +53,10 @@ object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
     private const val CHECK_INTERVAL = 24 * 60 * 60 * 1000L
     private const val CHANNEL = "updates"
+    private const val DAILY_CHECK_JOB = 0x4C415443
+    private const val INSTALL_JOB = 0x4C415444
+    private const val NOTIFICATION_UPDATE = 0x41524B
+    private const val NOTIFICATION_INSTALL = 0x41524C
     const val ACTION_SHOW = "dev.latch.browser.SHOW_UPDATE"
 
     val state = mutableStateOf(UpdateState.IDLE)
@@ -52,6 +65,11 @@ object Updater {
     val message = mutableStateOf("")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val main = Handler(Looper.getMainLooper())
+    private val checkLock = Any()
+    private val completionLock = Any()
+    private val completingDownloads = mutableSetOf<Long>()
+    @Volatile private var checkRunning = false
     private lateinit var ctx: Context
 
     fun init(c: Context) {
@@ -59,6 +77,10 @@ object Updater {
         ctx = c.applicationContext
         val old = File(ctx.cacheDir, "update")
         kotlin.concurrent.thread(name = "latch-update-clean") { runCatching { old.deleteRecursively() } }
+        restoreLatest()
+        if (Prefs.autoUpdate) scheduleDailyCheck() else cancelDailyCheck()
+        refreshDownloadState()
+        if (state.value == UpdateState.DOWNLOADING) startDownloadPolling()
     }
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
@@ -66,28 +88,77 @@ object Updater {
     /** Background check, at most once a day. Posts a notification when an update is found. */
     fun checkIfDue() {
         if (!Prefs.autoUpdate) return
-        val last = Prefs.updateLastCheck.toLongOrNull() ?: 0L
-        if (System.currentTimeMillis() - last < CHECK_INTERVAL) return
-        check(notify = true)
+        startCheck(notify = true, dueOnly = true)
     }
 
-    fun check(notify: Boolean = false) {
-        if (state.value == UpdateState.CHECKING || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
+    fun setAutomaticUpdates(enabled: Boolean) {
+        Prefs.autoUpdate = enabled
+        if (enabled) {
+            scheduleDailyCheck()
+            checkIfDue()
+        } else cancelDailyCheck()
+    }
+
+    fun scheduleDailyCheck() {
+        if (!::ctx.isInitialized || !Prefs.autoUpdate) return
+        val scheduler = ctx.getSystemService(JobScheduler::class.java) ?: return
+        // Keep the original cadence across app launches instead of resetting the 24-hour timer each time.
+        if (scheduler.getPendingJob(DAILY_CHECK_JOB) != null) return
+        val job = JobInfo.Builder(DAILY_CHECK_JOB, ComponentName(ctx, UpdateCheckJobService::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .setPeriodic(CHECK_INTERVAL)
+            .build()
+        runCatching { scheduler.schedule(job) }
+    }
+
+    private fun cancelDailyCheck() {
+        if (!::ctx.isInitialized) return
+        runCatching { ctx.getSystemService(JobScheduler::class.java)?.cancel(DAILY_CHECK_JOB) }
+    }
+
+    fun runScheduledCheck(onFinished: () -> Unit) {
+        if (!Prefs.autoUpdate) { onFinished(); return }
+        startCheck(notify = true, dueOnly = true, onFinished = onFinished)
+    }
+
+    fun check(notify: Boolean = false) = startCheck(notify = notify, dueOnly = false)
+
+    private fun startCheck(notify: Boolean, dueOnly: Boolean, onFinished: (() -> Unit)? = null) {
+        val now = System.currentTimeMillis()
+        var skip = false
+        synchronized(checkLock) {
+            val last = Prefs.updateLastCheck.toLongOrNull() ?: 0L
+            if (checkRunning || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING ||
+                (dueOnly && now - last < CHECK_INTERVAL)
+            ) skip = true
+            else {
+                checkRunning = true
+                // Claim today's check before doing network work so foreground and scheduled checks cannot race.
+                Prefs.updateLastCheck = now.toString()
+            }
+        }
+        if (skip) { onFinished?.invoke(); return }
         state.value = UpdateState.CHECKING
         message.value = ""
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
-            Prefs.updateLastCheck = System.currentTimeMillis().toString()
             r.onSuccess { rel ->
                 latest.value = rel
                 if (rel != null && isNewer(rel.version, rel.versionCode, currentVersion, BuildConfig.VERSION_CODE)) {
+                    saveLatest(rel)
                     state.value = UpdateState.AVAILABLE
                     if (notify) notifyAvailable(rel)
-                } else state.value = UpdateState.UP_TO_DATE
+                } else {
+                    clearSavedLatest()
+                    state.value = UpdateState.UP_TO_DATE
+                }
             }.onFailure {
                 message.value = "Couldn't reach GitHub (${it.message ?: it.javaClass.simpleName})"
                 state.value = UpdateState.ERROR
             }
+            synchronized(checkLock) { checkRunning = false }
+            onFinished?.invoke()
         }
     }
 
@@ -102,10 +173,11 @@ object Updater {
             if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val assets = json.getJSONArray("assets")
-            val apks = (0 until assets.length()).map { assets.getJSONObject(it) }
+            val releaseAssets = (0 until assets.length()).map { assets.getJSONObject(it) }
+            val apks = releaseAssets
                 .filter { it.getString("name").endsWith(".apk") }
             val asset = pickAsset(apks) ?: return null
-            val meta = apks.firstOrNull { it.getString("name") == "latch-update.json" }
+            val meta = releaseAssets.firstOrNull { it.getString("name") == "latch-update.json" }
                 ?.let { runCatching { JSONObject(readText(it.getString("browser_download_url"))) }.getOrNull() }
             return Release(
                 version = meta?.optString("versionName")?.takeIf { it.isNotBlank() }
@@ -164,6 +236,36 @@ object Updater {
         return false
     }
 
+    private fun saveLatest(release: Release) {
+        Prefs.updateVersion = release.version
+        Prefs.updateVersionCode = release.versionCode
+        Prefs.updateApkUrl = release.apkUrl
+        Prefs.updateApkSize = release.apkSize
+        Prefs.updateNotes = release.notes
+        Prefs.updatePage = release.page
+    }
+
+    private fun restoreLatest() {
+        val version = Prefs.updateVersion
+        val url = Prefs.updateApkUrl
+        if (version.isBlank() || url.isBlank()) return
+        val release = Release(version, Prefs.updateVersionCode, Prefs.updateNotes, url, Prefs.updateApkSize, Prefs.updatePage)
+        if (isNewer(release.version, release.versionCode, currentVersion, BuildConfig.VERSION_CODE)) {
+            latest.value = release
+            state.value = UpdateState.AVAILABLE
+        } else clearSavedLatest()
+    }
+
+    private fun clearSavedLatest() {
+        Prefs.updateVersion = ""
+        Prefs.updateVersionCode = 0
+        Prefs.updateApkUrl = ""
+        Prefs.updateApkSize = 0L
+        Prefs.updateNotes = ""
+        Prefs.updatePage = ""
+        latest.value = null
+    }
+
     private fun readText(url: String): String {
         var target = URL(url)
         var conn: HttpURLConnection
@@ -189,7 +291,7 @@ object Updater {
     /** Downloads the release APK and hands it to the system installer. */
     fun install(activity: Context) {
         val rel = latest.value ?: return
-        if (state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
+        if (state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING || Prefs.updateDownloadId >= 0L) return
         if (!activity.packageManager.canRequestPackageInstalls()) {
             message.value = "Allow Latch to install apps, then tap Update again."
             activity.startActivity(
@@ -199,62 +301,146 @@ object Updater {
             return
         }
         message.value = ""
-        state.value = UpdateState.DOWNLOADING
-        progress.floatValue = 0f
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val apk = download(rel)
-                    commit(apk)
-                }
+        val file = updateFile(rel.version)
+        val result = runCatching {
+            file.parentFile?.mkdirs()
+            if (file.exists() && !file.delete()) error("Couldn't prepare the update file")
+            val request = DownloadManager.Request(Uri.parse(rel.apkUrl))
+                .setTitle("Latch ${rel.version}")
+                .setDescription("Downloading update…")
+                .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, file.name)
+            val id = ctx.getSystemService(DownloadManager::class.java).enqueue(request)
+            Prefs.updateDownloadVersion = rel.version
+            Prefs.updateDownloadSize = rel.apkSize
+            Prefs.updateDownloadId = id
+            state.value = UpdateState.DOWNLOADING
+            progress.floatValue = 0f
+            startDownloadPolling()
+        }
+        result.onFailure { fail("Update failed: ${it.message ?: it.javaClass.simpleName}") }
+    }
+
+    private fun updateFile(version: String): File {
+        val safeVersion = version.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: error("App storage isn't available")
+        return File(dir, "latch-update-$safeVersion.apk")
+    }
+
+    private fun startDownloadPolling() {
+        main.removeCallbacks(downloadPoll)
+        main.post(downloadPoll)
+    }
+
+    private val downloadPoll = object : Runnable {
+        override fun run() {
+            refreshDownloadState()
+            if (Prefs.updateDownloadId >= 0L && state.value == UpdateState.DOWNLOADING) {
+                main.postDelayed(this, 900L)
             }
-            result.onSuccess { state.value = UpdateState.INSTALLING }
-                .onFailure { fail("Update failed: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
 
-    private fun download(rel: Release): File {
-        val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
-        val out = File(dir, "update.apk")
-        var url = URL(rel.apkUrl)
-        var conn: HttpURLConnection
-        // GitHub redirects release downloads to its CDN
-        while (true) {
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 15_000; readTimeout = 30_000
-                setRequestProperty("User-Agent", "Latch/$currentVersion")
-            }
-            val code = conn.responseCode
-            if (code in 300..399) { url = URL(url, conn.getHeaderField("Location")); conn.disconnect(); continue }
-            if (code != 200) error("HTTP $code")
-            break
+    /** Reconnect the UI and completion receiver to DownloadManager, which owns the transfer process. */
+    fun refreshDownloadState() {
+        if (!::ctx.isInitialized) return
+        val id = Prefs.updateDownloadId
+        if (id < 0L) return
+        val version = Prefs.updateDownloadVersion
+        if (latest.value == null && version.isNotBlank()) {
+            latest.value = Release(version, 0, "", "", Prefs.updateDownloadSize, "")
         }
-        try {
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: rel.apkSize
-            var lastPosted = -1
-            conn.inputStream.use { input ->
-                out.outputStream().use { output ->
-                    val buf = ByteArray(128 * 1024)
-                    var done = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        done += n
-                        if (total > 0) {
-                            val pct = (done * 100 / total).toInt()
-                            if (pct != lastPosted) { lastPosted = pct; val p = done.toFloat() / total; scope.launch { progress.floatValue = p } }
-                        }
-                    }
+        val manager = ctx.getSystemService(DownloadManager::class.java)
+        val cursor = runCatching { manager.query(DownloadManager.Query().setFilterById(id)) }.getOrNull()
+        if (cursor == null) { onDownloadFailed(id, "The update download was not found."); return }
+        cursor.use {
+            if (!it.moveToFirst()) { onDownloadFailed(id, "The update download was not found."); return }
+            when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+                DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED -> {
+                    val done = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).takeIf { n -> n > 0L }
+                        ?: Prefs.updateDownloadSize
+                    state.value = UpdateState.DOWNLOADING
+                    if (total > 0L) progress.floatValue = (done.toFloat() / total).coerceIn(0f, 1f)
+                }
+                DownloadManager.STATUS_SUCCESSFUL -> onDownloadComplete(id)
+                DownloadManager.STATUS_FAILED -> {
+                    val why = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                    onDownloadFailed(id, "Download failed ($why). Tap Update to try again.")
                 }
             }
-        } finally {
-            conn.disconnect()
         }
-        if (rel.apkSize > 0 && out.length() != rel.apkSize) error("download incomplete")
-        verifySigner(out)
-        return out
+    }
+
+    /** Called by the system's DOWNLOAD_COMPLETE broadcast, including after Android recreated the app process. */
+    fun onDownloadBroadcast(id: Long) {
+        if (id == Prefs.updateDownloadId) refreshDownloadState()
+    }
+
+    private fun onDownloadComplete(id: Long) {
+        synchronized(completionLock) {
+            if (id != Prefs.updateDownloadId) return
+        }
+        state.value = UpdateState.INSTALLING
+        val scheduler = ctx.getSystemService(JobScheduler::class.java)
+        val job = JobInfo.Builder(INSTALL_JOB, ComponentName(ctx, UpdateInstallJobService::class.java))
+            .setMinimumLatency(0L)
+            .build()
+        val result = runCatching { scheduler?.schedule(job) ?: JobScheduler.RESULT_FAILURE }
+        if (result.getOrDefault(JobScheduler.RESULT_FAILURE) < JobScheduler.RESULT_SUCCESS) {
+            fail("The APK downloaded, but Android couldn't start its installer task. Open Latch to retry.")
+            notifyUpdateIssue("Latch update is ready", "Open Latch to finish installing the downloaded update.")
+        }
+    }
+
+    /** Runs in a JobService so Android keeps the post-download verification and installer handoff alive. */
+    fun runInstallJob(onFinished: () -> Unit) {
+        val id = Prefs.updateDownloadId
+        if (id < 0L) { main.post(onFinished); return }
+        synchronized(completionLock) {
+            if (!completingDownloads.add(id)) { main.post(onFinished); return }
+        }
+        kotlin.concurrent.thread(name = "latch-update-install") {
+            var failure: Throwable? = null
+            try {
+                val version = Prefs.updateDownloadVersion.ifBlank { Prefs.updateVersion.ifBlank { currentVersion } }
+                val apk = updateFile(version)
+                if (!apk.isFile) error("The downloaded APK is missing")
+                val expected = Prefs.updateDownloadSize
+                if (expected > 0L && apk.length() != expected) error("The download was incomplete")
+                verifySigner(apk)
+                commit(apk)
+                Prefs.updateDownloadId = -1L
+            } catch (t: Throwable) {
+                failure = t
+                Prefs.updateDownloadId = -1L
+            } finally {
+                synchronized(completionLock) { completingDownloads.remove(id) }
+            }
+            main.post {
+                val error = failure
+                if (error == null) {
+                    state.value = UpdateState.INSTALLING
+                    message.value = ""
+                } else {
+                    fail("Update failed: ${error.message ?: error.javaClass.simpleName}")
+                    notifyUpdateIssue("Latch update failed", error.message ?: "Tap Settings › Updates to try again")
+                }
+                onFinished()
+            }
+        }
+    }
+
+    private fun onDownloadFailed(id: Long, why: String) {
+        if (id != Prefs.updateDownloadId) return
+        Prefs.updateDownloadId = -1L
+        main.removeCallbacks(downloadPoll)
+        fail(why)
+        notifyUpdateIssue("Latch update download failed", why)
     }
 
     /**
@@ -302,29 +488,97 @@ object Updater {
     }
 
     internal fun fail(msg: String) {
-        message.value = msg
-        state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.ERROR
+        main.post {
+            message.value = msg
+            state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.ERROR
+        }
     }
 
     private fun notifyAvailable(rel: Release) {
+        postNotification(
+            NOTIFICATION_UPDATE,
+            "Latch ${rel.version} is available",
+            "Tap to review and install the update",
+            Intent(ctx, MainActivity::class.java).setAction(ACTION_SHOW),
+            autoCancel = true,
+        )
+    }
+
+    fun notifyInstallConfirmation(confirm: Intent) {
+        postNotification(
+            NOTIFICATION_INSTALL,
+            "Finish updating Latch",
+            "Tap to confirm the Android install",
+            confirm,
+            autoCancel = true,
+        )
+    }
+
+    fun notifyUpdateIssue(title: String, detail: String) {
+        postNotification(
+            NOTIFICATION_INSTALL,
+            title,
+            detail,
+            Intent(ctx, MainActivity::class.java).setAction(ACTION_SHOW),
+            autoCancel = true,
+        )
+    }
+
+    private fun postNotification(id: Int, title: String, text: String, target: Intent, autoCancel: Boolean) {
+        if (!::ctx.isInitialized) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
-            ctx, 0,
-            Intent(ctx, MainActivity::class.java).setAction(ACTION_SHOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ctx, id,
+            target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = android.app.Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Latch ${rel.version} is available")
-            .setContentText("Tap to update")
+            .setContentTitle(title)
+            .setContentText(text)
             .setContentIntent(open)
-            .setAutoCancel(true)
+            .setAutoCancel(autoCancel)
             .build()
-        nm.notify(0x41524B, n)
+        nm.notify(id, n)
     }
+
+    fun installSucceeded() {
+        val version = Prefs.updateDownloadVersion
+        if (version.isNotBlank()) runCatching { updateFile(version).delete() }
+        Prefs.updateDownloadVersion = ""
+        Prefs.updateDownloadSize = 0L
+        clearSavedLatest()
+        main.post { state.value = UpdateState.UP_TO_DATE; message.value = "Latch updated successfully." }
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_UPDATE)
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_INSTALL)
+    }
+}
+
+class UpdateDownloadReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Updater.onDownloadBroadcast(intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L))
+    }
+}
+
+class UpdateCheckJobService : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        Updater.runScheduledCheck { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = true
+}
+
+class UpdateInstallJobService : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        Updater.runInstallJob { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = true
 }
 
 class UpdateReceiver : BroadcastReceiver() {
@@ -334,9 +588,9 @@ class UpdateReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                     else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.startActivity(it) }
+                confirm?.let { Updater.notifyInstallConfirmation(it) }
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_SUCCESS -> Updater.installSucceeded()
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.fail("Update cancelled.")
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
                 Updater.fail("This install was signed with a different key. Uninstall it and install the APK from GitHub once.")

@@ -143,7 +143,7 @@ fun UpdateSection(onOpenPage: (String) -> Unit) {
     ToggleRow(
         "Check for updates automatically", Prefs.autoUpdate, 1, count,
         "Once a day, from GitHub releases. You get a notification when a new version is out.",
-    ) { Prefs.autoUpdate = it; if (it) Updater.checkIfDue() }
+    ) { Updater.setAutomaticUpdates(it) }
     if (needsNotify) {
         Surface(shape = segmentShape(2, count), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

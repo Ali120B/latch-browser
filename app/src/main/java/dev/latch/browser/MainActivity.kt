@@ -317,6 +317,7 @@ class MainActivity : ComponentActivity(), Host {
         // only Settings shows the answer, so it's looked up after the frame is out.
         window.decorView.post { isDefaultBrowser = checkDefaultBrowser() }
         dev.latch.browser.update.Updater.init(this)
+        dev.latch.browser.update.Updater.refreshDownloadState()
         dev.latch.browser.update.Updater.checkIfDue()
     }
 

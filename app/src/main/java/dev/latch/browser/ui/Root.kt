@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,9 +30,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -59,6 +62,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
@@ -281,9 +285,13 @@ fun LatchRoot(activity: MainActivity) {
 
     // Settings › Appearance › "Hide bar while scrolling": the page runs underneath the bottom bar (GeckoView's
     // dynamic toolbar), and the bar slides away as you scroll down and comes back when you scroll up.
-    val barShown = !Browser.fullscreen && !MainActivity.inPip && !(ime && sheet == null && !finding && tab != null)
-    val collapsible = Prefs.autoHideBar && barShown
-    val barPx = remember { mutableIntStateOf(0) }
+    val barShown = !Browser.fullscreen && !MainActivity.inPip
+    val collapsible = Prefs.autoHideBar && barShown && !ime
+    val density = LocalDensity.current
+    val barPx = remember(density) { mutableIntStateOf(with(density) { 82.dp.roundToPx() }) }
+    val navBarInsets = WindowInsets.navigationBars
+    val navInsetPx = remember(density) { navBarInsets.getBottom(density) }
+    val reservedBarHeight = with(density) { (if (barShown) barPx.intValue + navInsetPx else 0).toDp() }
     val hide = animateFloatAsState(
         if (collapsible && tab != null && Browser.barHidden && sheet == null && !finding && !switcher && screen == Screen.None) 1f else 0f,
         MaterialTheme.motionScheme.defaultEffectsSpec(), label = "barHide",
@@ -297,7 +305,7 @@ fun LatchRoot(activity: MainActivity) {
 
     androidx.compose.material3.Surface(color = cs.surface, contentColor = cs.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize()) {
             if (!Browser.fullscreen && !MainActivity.inPip) Box(Modifier.fillMaxWidth().background(statusColor).windowInsetsTopHeight(WindowInsets.statusBars))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val epoch = Browser.viewEpoch
@@ -397,36 +405,39 @@ fun LatchRoot(activity: MainActivity) {
                     LoginBar(offer, Modifier.align(Alignment.BottomCenter))
                 }
             }
-            if (barShown) {
-                BottomBar(
-                    hidden = { hide.value },
-                    onBarHeight = { barPx.intValue = it },
-                    tab = tab,
-                    tabCount = Browser.tabs.count { it.private == (tab?.private == true) },
-                    onTabs = { openSwitcher() },
-                    onTabsLong = { tab?.let { Browser.close(it) } },
-                    onNew = { openNew(tab?.private == true) },
-                    onNewLong = { sheet = Sheet.Search(private = true) },
-                    onMenu = { sheet = Sheet.Menu },
-                    onSwipe = { dir ->
-                        // Several steps can fire before the (async) thumbnail capture finishes, so step from
-                        // the tab we're already heading to rather than the one still on screen.
-                        val cur = Browser.current
-                        val list = Browser.tabs.filter { it.private == (cur?.private == true) }
-                        val i = list.indexOfFirst { it.id == (swipeTarget[0] ?: Browser.currentId) }
-                        list.getOrNull(i + dir)?.let { target ->
-                            swipeTarget[0] = target.id
-                            val direction = if (dir > 0) 1 else -1
-                            var oldThumb: ImageBitmap? = null
-                            captureThen({ oldThumb = it }, {
-                                tabSwitch = TabSwitch(direction, (tabSwitch?.key ?: 0) + 1, oldThumb)
-                                Browser.select(target)
-                                if (swipeTarget[0] == target.id) swipeTarget[0] = null
-                            })
-                        }
-                    },
-                )
-            }
+            if (barShown) Spacer(Modifier.height(reservedBarHeight))
+        }
+
+        if (barShown) {
+            BottomBar(
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
+                hidden = { hide.value },
+                onBarHeight = { barPx.intValue = it },
+                tab = tab,
+                tabCount = Browser.tabs.count { it.private == (tab?.private == true) },
+                onTabs = { openSwitcher() },
+                onTabsLong = { tab?.let { Browser.close(it) } },
+                onNew = { openNew(tab?.private == true) },
+                onNewLong = { sheet = Sheet.Search(private = true) },
+                onMenu = { sheet = Sheet.Menu },
+                onSwipe = { dir ->
+                    // Several steps can fire before the (async) thumbnail capture finishes, so step from
+                    // the tab we're already heading to rather than the one still on screen.
+                    val cur = Browser.current
+                    val list = Browser.tabs.filter { it.private == (cur?.private == true) }
+                    val i = list.indexOfFirst { it.id == (swipeTarget[0] ?: Browser.currentId) }
+                    list.getOrNull(i + dir)?.let { target ->
+                        swipeTarget[0] = target.id
+                        val direction = if (dir > 0) 1 else -1
+                        var oldThumb: ImageBitmap? = null
+                        captureThen({ oldThumb = it }, {
+                            tabSwitch = TabSwitch(direction, (tabSwitch?.key ?: 0) + 1, oldThumb)
+                            Browser.select(target)
+                            if (swipeTarget[0] == target.id) swipeTarget[0] = null
+                        })
+                    }
+                },
+            )
         }
 
         // ---- Tab switcher

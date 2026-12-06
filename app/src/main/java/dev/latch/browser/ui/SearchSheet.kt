@@ -123,7 +123,8 @@ fun SearchSheetContent(
     LaunchedEffect(q) {
         if (q.isEmpty()) { remote = emptyList(); local = emptyList(); return@LaunchedEffect }
         local = withContext(Dispatchers.IO) { runCatching { HistoryStore.search(q, 4) }.getOrDefault(emptyList()) }
-        if (Prefs.suggestions && !private) { delay(140); remote = Net.suggestions(q) }
+        if (Prefs.suggestions && !private && !Search.isUrlLike(q)) { delay(140); remote = Net.suggestions(q) }
+        else remote = emptyList()
     }
 
     // Connect to the search engine as soon as the sheet opens, and to a typed address once typing pauses,
@@ -248,15 +249,9 @@ fun SearchSheetContent(
     } else {
         Spacer(Modifier.height(10.dp))
         val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
-        // Each suggested search gets its own compact Browse for me action, like Arc. Keep the same
-        // privacy and URL rules as the original action above the list.
+        // Each suggested search gets its own compact Browse for me action; never show it for private tabs or URLs.
         val canBrowse = !private && Prefs.browseForMe && q.isNotBlank() && !Search.isUrlLike(q)
         LazyColumn(Modifier.heightIn(max = 380.dp)) {
-            if (completing) item {
-                SuggestionRow(Sym.Public, Search.resolve(value.text), "Go to site", onClick = { go(value.text) })
-            } else if (Search.isUrlLike(q)) item {
-                SuggestionRow(Sym.Public, Search.resolve(q), "Go to site", onClick = { go(q) })
-            }
             items(openTabs, key = { "t" + it.id }) { t ->
                 SuggestionRow(Sym.Tab, t.displayTitle, "Switch to tab · ${t.host}", onClick = { Browser.select(t); onDone() })
             }

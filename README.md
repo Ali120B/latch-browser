@@ -14,7 +14,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/version-2.3.0-8E3F63?style=flat-square" alt="Version 2.3.0">
+<img src="https://img.shields.io/badge/version-2.3.1-8E3F63?style=flat-square" alt="Version 2.3.1">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -150,7 +150,7 @@ Latch is built to stay out of the way of the engine.
 - **Nothing rewritten that hasn't changed.** Each tab's state is its own small file, written off the main thread, only when that tab changes. Icons and the home screen's cards are kept on disk, so they are there on the next launch instead of being fetched again.
 - **A startup profile** ships in the APK, so Android compiles Latch's own code ahead of time instead of while the first screen is drawing.
 - **Firefox Sync starts off the main thread**, so having Sync enabled does not add a pause to startup.
-- **Motion keeps its existing feel without rebuilding whole UI sections each frame.** Animated bar colors draw directly, tab scaling stays on the graphics layer, and settings remain in a lazy list with their scroll position kept when opening and closing a settings page.
+- **Motion keeps its existing feel without rebuilding whole UI sections each frame.** Animated bar colors draw directly, tab scaling stays on the graphics layer, and the bottom bar keeps a fixed layout slot through keyboard and sheet changes. Settings remain in a lazy list with their scroll position kept when opening and closing a settings page.
 
 ## Downloads that survive
 
@@ -164,7 +164,7 @@ Downloads are no longer lost when Android kills the app.
 
 ## Updates
 
-Latch checks the [latch-browser](https://github.com/Ali120B/latch-browser) releases once a day. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings.
+Latch checks the [latch-browser](https://github.com/Ali120B/latch-browser) releases once a day in the background. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings. Android's download service keeps the APK download running if Latch is closed; after it finishes, Latch verifies its signing certificate and asks Android to install it.
 
 Tap **Update now**: it reads the release's `latch-update.json`, compares both `versionCode` and `versionName`, downloads the APK built for your phone's CPU, checks its signing certificate, and hands it to Android's installer. Tabs, pins and settings stay. Turn this off under **Settings › Updates**.
 

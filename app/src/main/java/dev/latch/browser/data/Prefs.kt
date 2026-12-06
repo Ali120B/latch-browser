@@ -154,6 +154,15 @@ object Prefs {
     var askedNotifications by Pref("askedNotifications", false)
     var autoUpdate by Pref("autoUpdate", true)
     var updateLastCheck by Pref("updateLastCheck", "0")
+    var updateVersion by Pref("updateVersion", "")
+    var updateVersionCode by Pref("updateVersionCode", 0)
+    var updateApkUrl by Pref("updateApkUrl", "")
+    var updateApkSize by Pref("updateApkSize", 0L)
+    var updateNotes by Pref("updateNotes", "")
+    var updatePage by Pref("updatePage", "")
+    var updateDownloadId by Pref("updateDownloadId", -1L)
+    var updateDownloadVersion by Pref("updateDownloadVersion", "")
+    var updateDownloadSize by Pref("updateDownloadSize", 0L)
 
     // Raw storage helpers
     fun getString(key: String): String? = sp.getString(key, null)
