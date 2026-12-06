@@ -18,7 +18,7 @@ data class Pin(val url: String, val title: String, val space: Long = 0L)
 /** A named, colored tab group with its own pins. Never synced. */
 data class Space(val id: Long, val name: String, val color: Int, val emoji: String = "")
 
-data class BrowserProfile(val id: String, val name: String)
+data class BrowserProfile(val id: String, val name: String, val color: Long = 0L) // color is ARGB, 0 = theme default
 
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
@@ -209,7 +209,7 @@ object Prefs {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id").takeIf { it.isNotBlank() && it != "default" } ?: continue
-            profiles += BrowserProfile(id, o.optString("name", "Profile").trim().take(24).ifBlank { "Profile" })
+            profiles += BrowserProfile(id, o.optString("name", "Profile").trim().take(24).ifBlank { "Profile" }, o.optLong("color", 0L))
         }
         if (profiles.size > 4) {
             profiles.removeAll(profiles.drop(4).toSet())
@@ -222,17 +222,27 @@ object Prefs {
 
     fun saveProfiles() {
         val arr = JSONArray()
-        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
         sp.edit { putString("browserProfiles", arr.toString()) }
     }
 
-    fun createProfile(name: String): BrowserProfile? {
+    fun createProfile(name: String, color: Long = 0L): BrowserProfile? {
         if (profiles.size >= 4) return null // default profile is included in the five-profile limit
-        val profile = BrowserProfile(java.util.UUID.randomUUID().toString(), name.trim().take(24).ifBlank { "Profile ${profiles.size + 2}" })
+        val profile = BrowserProfile(java.util.UUID.randomUUID().toString(), name.trim().take(24).ifBlank { "Profile ${profiles.size + 2}" }, color)
         profiles += profile
         saveProfiles()
         return profile
     }
+
+    /** Drops a profile's settings entry. Call Browser.deleteProfile() so its tabs and history go too. */
+    fun removeProfile(id: String) {
+        if (id == "default") return
+        profiles.removeAll { it.id == id }
+        saveProfiles()
+        if (activeProfileId == id) activateProfile("default")
+    }
+
+    fun profileColor(id: String): Long? = profiles.firstOrNull { it.id == id }?.color?.takeIf { it != 0L }
 
     fun activateProfile(id: String) {
         if (id != "default" && profiles.none { it.id == id }) return

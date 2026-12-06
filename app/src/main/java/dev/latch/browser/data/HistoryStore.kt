@@ -24,9 +24,12 @@ object HistoryStore {
         helper("default")
     }
 
+    private fun fileName(profileId: String): String =
+        if (profileId == "default") "history.db" else "history_${profileId.filter { it.isLetterOrDigit() || it == '-' }}.db"
+
     private fun helper(profileId: String = Prefs.activeProfileId): SQLiteOpenHelper = synchronized(helpers) {
         helpers.getOrPut(profileId) {
-            val filename = if (profileId == "default") "history.db" else "history_${profileId.filter { it.isLetterOrDigit() || it == '-' }}.db"
+            val filename = fileName(profileId)
             object : SQLiteOpenHelper(appContext, filename, null, 1) {
             override fun onCreate(db: SQLiteDatabase) {
                 db.execSQL("CREATE TABLE history(url TEXT PRIMARY KEY, title TEXT, visits INTEGER, last INTEGER)")
@@ -151,6 +154,19 @@ object HistoryStore {
     fun delete(url: String, profileId: String = Prefs.activeProfileId) = io.execute { helper(profileId).writableDatabase.delete("history", "url=?", arrayOf(url)); bump() }
     fun clear(profileId: String = Prefs.activeProfileId) = io.execute { helper(profileId).writableDatabase.delete("history", null, null); bump() }
     fun count(profileId: String = Prefs.activeProfileId): Int = helper(profileId).readableDatabase.rawQuery("SELECT COUNT(*) FROM history", null).use { it.moveToFirst(); it.getInt(0) }
+
+    /** Deletes a profile's whole history database. The default profile can't be removed. */
+    fun deleteProfile(profileId: String) {
+        if (profileId == "default") return
+        val h = synchronized(helpers) { helpers.remove(profileId) }
+        io.execute {
+            runCatching { h?.close() }
+            val name = fileName(profileId)
+            listOf(name, "$name-wal", "$name-shm").forEach { runCatching { appContext.getDatabasePath(it).delete() } }
+            if (sitesProfile == profileId) { sites = emptyList(); sitesStale = true }
+            bump()
+        }
+    }
 
     fun flush() {
         val done = java.util.concurrent.CountDownLatch(1)

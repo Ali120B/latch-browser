@@ -134,6 +134,11 @@ fun SettingsScreen(
     var profileMenu by remember { mutableStateOf(false) }
     var profileDialog by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf("") }
+    var profileColor by remember { mutableStateOf(0L) }
+    var profileHue by remember { mutableStateOf(340f) }
+    var profileSat by remember { mutableStateOf(0.6f) }
+    var profileVal by remember { mutableStateOf(0.85f) }
+    var profileToDelete by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
     var backupChoice by remember { mutableStateOf(false) }
     var backupMode by remember { mutableStateOf(0) } // 1 export, 2 restore
     var backupPasswordDialog by remember { mutableStateOf(false) }
@@ -143,6 +148,9 @@ fun SettingsScreen(
     var transferPassword by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val widgetSel = remember { mutableStateListOf<String>() }
+    fun setProfileHsv() {
+        profileColor = Color.hsv(profileHue, profileSat, profileVal).toArgb().toLong() and 0xFFFFFFFFL
+    }
     fun openPinsDialog() {
         widgetSel.clear()
         widgetSel.addAll(Prefs.widgetPinList())
@@ -196,8 +204,9 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(42.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-                                MIcon(Sym.Person, "Profile", Modifier.size(28.dp), tint = cs.onPrimaryContainer)
+                            val activeTint = Prefs.profileColor(Prefs.activeProfileId)?.let { Color(it.toInt()) }
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(activeTint ?: cs.primaryContainer), contentAlignment = Alignment.Center) {
+                                MIcon(Sym.Person, "Profile", Modifier.size(28.dp), tint = if (activeTint != null) Color.White else cs.onPrimaryContainer)
                             }
                             Spacer(Modifier.width(14.dp))
                             Text(Prefs.profileName(Prefs.activeProfileId), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -206,10 +215,18 @@ fun SettingsScreen(
                     }
                     DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
                         (listOf(dev.latch.browser.data.BrowserProfile("default", "Personal")) + Prefs.profiles).forEach { profile ->
+                            val tint = profile.color.takeIf { it != 0L }?.let { Color(it.toInt()) }
                             DropdownMenuItem(
                                 text = { Text(profile.name) },
-                                leadingIcon = { MIcon(Sym.Person, null) },
-                                trailingIcon = { if (profile.id == Prefs.activeProfileId) MIcon(Sym.Check, null, tint = cs.primary) },
+                                leadingIcon = { MIcon(Sym.Person, null, tint = tint ?: cs.onSurfaceVariant) },
+                                trailingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (profile.id == Prefs.activeProfileId) MIcon(Sym.Check, null, tint = cs.primary)
+                                        if (profile.id != "default") IconButton(onClick = { profileMenu = false; profileToDelete = profile }) {
+                                            MIcon(Sym.Delete, "Delete ${profile.name}", Modifier.size(20.dp), tint = cs.error)
+                                        }
+                                    }
+                                },
                                 onClick = { profileMenu = false; Browser.switchProfile(profile.id) },
                             )
                         }
@@ -217,7 +234,13 @@ fun SettingsScreen(
                             text = { Text("Create new profile") },
                             leadingIcon = { MIcon(Sym.Add, null) },
                             enabled = Prefs.profiles.size < 4,
-                            onClick = { profileMenu = false; profileName = ""; profileDialog = true },
+                            onClick = {
+                                profileMenu = false
+                                profileName = ""
+                                profileColor = 0L
+                                profileHue = 340f; profileSat = 0.6f; profileVal = 0.85f
+                                profileDialog = true
+                            },
                         )
                     }
                 }
@@ -551,21 +574,57 @@ fun SettingsScreen(
         onDismissRequest = { profileDialog = false },
         title = { Text("Create profile") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Text("Profiles keep tabs, sign-ins, site data and history separate.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(profileName, { profileName = it.take(24) }, label = { Text("Profile name") }, singleLine = true)
+                Spacer(Modifier.height(14.dp))
+                Text("Icon colour", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeAccents.forEach { c ->
+                        ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, profileColor) { profileColor = it }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color.hsv(profileHue, profileSat, profileVal)))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Custom colour", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Hue · ${Math.round(profileHue)}°", style = MaterialTheme.typography.bodySmall)
+                Slider(value = profileHue, onValueChange = { profileHue = it; setProfileHsv() }, valueRange = 0f..360f)
+                Text("Saturation · ${Math.round(profileSat * 100)}%", style = MaterialTheme.typography.bodySmall)
+                Slider(value = profileSat, onValueChange = { profileSat = it; setProfileHsv() }, valueRange = 0f..1f)
+                Text("Brightness · ${Math.round(profileVal * 100)}%", style = MaterialTheme.typography.bodySmall)
+                Slider(value = profileVal, onValueChange = { profileVal = it; setProfileHsv() }, valueRange = 0.2f..1f)
                 Text("${Prefs.profiles.size + 1} of 5 profiles", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                Prefs.createProfile(profileName)?.let { Browser.switchProfile(it.id) }
+                Prefs.createProfile(profileName, profileColor)?.let { Browser.switchProfile(it.id) }
                 profileDialog = false
             }, enabled = profileName.isNotBlank() && Prefs.profiles.size < 4) { Text("Create") }
         },
         dismissButton = { TextButton({ profileDialog = false }) { Text("Cancel") } },
     )
+
+    profileToDelete?.let { p ->
+        AlertDialog(
+            onDismissRequest = { profileToDelete = null },
+            icon = { MIcon(Sym.Delete, null, tint = cs.error) },
+            title = { Text("Delete ${p.name}?") },
+            text = { Text("This closes all of the profile's tabs and deletes its browsing history. It can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Browser.deleteProfile(p.id)
+                    profileToDelete = null
+                }) { Text("Delete", color = cs.error) }
+            },
+            dismissButton = { TextButton({ profileToDelete = null }) { Text("Cancel") } },
+        )
+    }
 
     if (backupChoice) AlertDialog(
         onDismissRequest = { backupChoice = false },
@@ -807,6 +866,16 @@ private fun AccSwatch(index: Int) {
     ) {
         if (index == 0) Text("A", style = MaterialTheme.typography.titleMedium, color = Color.White)
         else if (selected) MIcon(Sym.Check, "Selected accent", Modifier.size(20.dp), tint = Color.White)
+    }
+}
+
+@Composable
+private fun ProfileSwatch(color: Long, selected: Long, onPick: (Long) -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(CircleShape).background(Color(color.toInt())).clickable { onPick(color) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected == color) MIcon(Sym.Check, "Selected icon colour", Modifier.size(18.dp), tint = Color.White)
     }
 }
 

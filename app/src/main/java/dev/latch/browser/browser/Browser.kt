@@ -301,6 +301,19 @@ object Browser {
         select(tabs.filter { !it.private && it.profileId == id }.maxByOrNull { it.lastUsed })
     }
 
+    /** Deletes a profile along with its tabs, closed-tab list and history. The default profile stays. */
+    fun deleteProfile(id: String) {
+        if (id == "default" || Prefs.profiles.none { it.id == id }) return
+        val wasActive = Prefs.activeProfileId == id
+        tabs.filter { it.profileId == id }.toList().forEach { close(it, undoable = false, wake = false) }
+        closed.removeAll { c -> (c.profileId == id).also { if (it) SessionStore.deleteState(c.id) } }
+        saveClosed()
+        Prefs.removeProfile(id)
+        HistoryStore.deleteProfile(id)
+        if (wasActive) select(tabs.filter { !it.private && it.profileId == "default" }.maxByOrNull { it.lastUsed })
+        save()
+    }
+
     fun backupTabs(): JSONObject {
         val arr = JSONArray()
         tabs.filter { !it.private && it.url.isNotBlank() && it.url != BLANK }.forEach { t ->
