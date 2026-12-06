@@ -310,6 +310,7 @@ object Browser {
         saveClosed()
         Prefs.removeProfile(id)
         HistoryStore.deleteProfile(id)
+        runCatching { Engine.runtime.storageController.clearDataForSessionContext(id) }
         if (wasActive) select(tabs.filter { !it.private && it.profileId == "default" }.maxByOrNull { it.lastUsed })
         save()
     }
