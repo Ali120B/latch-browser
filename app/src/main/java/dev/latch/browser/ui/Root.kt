@@ -107,9 +107,11 @@ fun LatchRoot(activity: MainActivity) {
     val snackHost = remember { SnackbarHostState() }
     if (sheet != null) lastSheet = sheet
 
-    // Intents asking for the search sheet (launcher shortcut, assist, …)
+    // Intents asking for the search sheet (launcher shortcut, assist, widget, …). Whatever was on top
+    // (the tab switcher, a settings screen, find) must go, so the page the query opens is actually shown.
     LaunchedEffect(MainActivity.pendingSearch) {
         MainActivity.pendingSearch?.let {
+            switcher = false; screen = Screen.None; settingsChild = false; finding = false
             sheet = if (it == "\u0000private") Sheet.Search(private = true) else Sheet.Search(it)
             MainActivity.pendingSearch = null
         }
@@ -286,7 +288,11 @@ fun LatchRoot(activity: MainActivity) {
 
     // Settings › Appearance › "Hide bar while scrolling": the page runs underneath the bottom bar (GeckoView's
     // dynamic toolbar), and the bar slides away as you scroll down and comes back when you scroll up.
-    val barShown = !Browser.fullscreen && !MainActivity.inPip
+    // Reading mode has its own controls in the page, so the browser bar stays out of the way entirely.
+    val reading = tab?.reader == true
+    // Leaving reader (✕, Back, or navigating to another page) brings the browser bar back.
+    LaunchedEffect(reading) { if (!reading) Browser.showBar() }
+    val barShown = !Browser.fullscreen && !MainActivity.inPip && !reading
     val collapsible = Prefs.autoHideBar && barShown && !ime
     val density = LocalDensity.current
     val barPx = remember(density) { mutableIntStateOf(with(density) { 82.dp.roundToPx() }) }
@@ -399,7 +405,7 @@ fun LatchRoot(activity: MainActivity) {
                     if (Prefs.homeMode == 1) BlankHome(onSearch = { sheet = Sheet.Search() })
                     else HomeScreen(activity, onSearch = { sheet = Sheet.Search() })
                 }
-                if (finding && tab != null) FindBar(tab, onClose = { finding = false }, modifier = Modifier.align(Alignment.BottomCenter))
+                if (finding && tab != null) FindBar(tab, onClose = { finding = false }, modifier = Modifier.align(Alignment.TopCenter))
                 // Saved logins for the focused sign-in field (Latch's password manager), above the keyboard.
                 val offer = Browser.loginOffer
                 if (offer != null && offer.tabId == tab?.id && !finding && !switcher && screen == Screen.None && sheet == null) {
@@ -488,7 +494,7 @@ fun LatchRoot(activity: MainActivity) {
                 }
             } else {
                 when (activeSheet) {
-                    is Sheet.Search -> SearchSheetContent(activity, activeSheet.prefill, activeSheet.private, activeSheet.newTab, onDone = { sheet = null })
+                    is Sheet.Search -> SearchSheetContent(activity, activeSheet.prefill, activeSheet.private, activeSheet.newTab, onDone = { sheet = null; switcher = false; screen = Screen.None; finding = false })
                     Sheet.Summary -> if (t != null) SummaryContent(t)
                     Sheet.Translate -> if (t != null) TranslateContent(t, onDone = { sheet = null })
                     else -> Unit

@@ -63,6 +63,8 @@ sealed class Req {
     class Permission(val host: String, val perm: PermissionDelegate.ContentPermission, val r: GeckoResult<Int>) : Req()
     class Media(
         val host: String,
+        val uri: String,
+        val private: Boolean,
         val video: Array<out PermissionDelegate.MediaSource>?,
         val audio: Array<out PermissionDelegate.MediaSource>?,
         val cb: PermissionDelegate.MediaCallback,
@@ -1089,6 +1091,105 @@ object Browser {
         }
     }
 
+    // ---------------------------------------------------------------- site permissions
+
+    /** Answers given for content permissions in this process, keyed like [permissionKey]. */
+    private val permissionAnswers = HashMap<String, Int>()
+    /** Requests waiting on the same content prompt; a page can ask twice before it is answered. */
+    private val pendingPermissions = HashMap<String, MutableList<GeckoResult<Int>>>()
+
+    /** A media request waiting on the same prompt, with its own camera/microphone list. */
+    private class PendingMedia(
+        val video: Array<out PermissionDelegate.MediaSource>?,
+        val audio: Array<out PermissionDelegate.MediaSource>?,
+        val cb: PermissionDelegate.MediaCallback,
+    )
+    private val pendingMedia = HashMap<String, MutableList<PendingMedia>>()
+
+    private fun permissionKey(p: PermissionDelegate.ContentPermission) =
+        "${p.permission}|${p.uri}|${p.thirdPartyOrigin.orEmpty()}|${p.privateMode}|${p.contextId.orEmpty()}"
+
+    /** Camera/microphone choices are remembered per site, without the "www." prefix Site settings shows. */
+    fun mediaHost(url: String?) =
+        runCatching { Uri.parse(url).host }.getOrNull()?.lowercase()?.removePrefix("www.") ?: ""
+
+    private fun mediaKey(
+        uri: String, private: Boolean,
+        video: Array<out PermissionDelegate.MediaSource>?, audio: Array<out PermissionDelegate.MediaSource>?,
+    ) = (if (private) "p|" else "n|") + mediaHost(uri) + "|" +
+        video?.joinToString(",") { it.id }.orEmpty() + "|" + audio?.joinToString(",") { it.id }.orEmpty()
+
+    /**
+     * Camera/microphone sources we may remember. Screen capture and other devices always prompt, so a
+     * remembered camera decision can never silently turn on screen sharing.
+     */
+    private fun rememberableMedia(
+        video: Array<out PermissionDelegate.MediaSource>?, audio: Array<out PermissionDelegate.MediaSource>?,
+    ): List<Int>? {
+        val v = video.orEmpty(); val a = audio.orEmpty()
+        if (v.isEmpty() && a.isEmpty()) return null
+        if (v.any { it.source != PermissionDelegate.MediaSource.SOURCE_CAMERA }) return null
+        if (a.any { it.source != PermissionDelegate.MediaSource.SOURCE_MICROPHONE }) return null
+        return buildList {
+            if (v.isNotEmpty()) add(PermissionDelegate.MediaSource.SOURCE_CAMERA)
+            if (a.isNotEmpty()) add(PermissionDelegate.MediaSource.SOURCE_MICROPHONE)
+        }
+    }
+
+    private fun cameraOf(video: Array<out PermissionDelegate.MediaSource>?) =
+        video?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_CAMERA } ?: video?.firstOrNull()
+
+    private fun micOf(audio: Array<out PermissionDelegate.MediaSource>?) =
+        audio?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_MICROPHONE } ?: audio?.firstOrNull()
+
+    /** Saves a content permission answer in Gecko's store, so it survives restarts and Site settings shows it. */
+    fun setPermission(perm: PermissionDelegate.ContentPermission, value: Int) {
+        // Private answers only live as long as the session; don't share them between private tabs.
+        if (!perm.privateMode) {
+            // The answer may have been changed in Site settings; drop stale answers for this permission
+            // type so a later request asks Gecko (which holds the new value) instead of reusing an old one.
+            permissionAnswers.keys.removeAll { it.startsWith("${perm.permission}|") }
+            permissionAnswers[permissionKey(perm)] = value
+        }
+        runCatching { Engine.runtime.storageController.setPermission(perm, value) }
+    }
+
+    /** Answers the prompt for [req]; every request that was waiting on it gets the same answer. */
+    fun resolvePermission(req: Req.Permission, value: Int) {
+        // No waiting request means it was already answered (or permissions were cleared): ignore.
+        val waiting = pendingPermissions.remove(permissionKey(req.perm)) ?: return
+        setPermission(req.perm, value)
+        waiting.forEach { runCatching { it.complete(value) } }
+    }
+
+    /** Fire mode or Settings erased permissions: forget the answers cached for this process. */
+    fun clearPermissionAnswers() {
+        permissionAnswers.clear()
+        // Let any in-flight request finish instead of leaving Gecko waiting forever.
+        pendingPermissions.values.flatten().forEach { runCatching { it.complete(PermissionDelegate.ContentPermission.VALUE_DENY) } }
+        pendingPermissions.clear()
+        pendingMedia.values.flatten().forEach { runCatching { it.cb.reject() } }
+        pendingMedia.clear()
+    }
+
+    /** Grants [req]'s camera/microphone, remembers the choice, and answers every request waiting on it. */
+    fun grantMedia(req: Req.Media) {
+        val waiting = pendingMedia.remove(mediaKey(req.uri, req.private, req.video, req.audio)) ?: return
+        if (!req.private) {
+            rememberableMedia(req.video, req.audio)?.forEach { Prefs.setMediaDecision(mediaHost(req.uri), it, true) }
+        }
+        waiting.forEach { it.cb.grant(cameraOf(it.video), micOf(it.audio)) }
+    }
+
+    /** Blocks [req], remembers the choice, and rejects every request waiting on it. */
+    fun denyMedia(req: Req.Media) {
+        val waiting = pendingMedia.remove(mediaKey(req.uri, req.private, req.video, req.audio)) ?: return
+        if (!req.private) {
+            rememberableMedia(req.video, req.audio)?.forEach { Prefs.setMediaDecision(mediaHost(req.uri), it, false) }
+        }
+        waiting.forEach { it.cb.reject() }
+    }
+
     private fun permissionDelegate(t: Tab) = object : PermissionDelegate {
         override fun onAndroidPermissionsRequest(session: GeckoSession, permissions: Array<out String>?, callback: PermissionDelegate.Callback) {
             val h = host
@@ -1108,8 +1209,31 @@ object Browser {
                 // (or forever, once "Block" had been tapped by mistake).
                 PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> return allow
             }
+            // Gecko already knows a stored decision for this site; don't ask again.
+            if (perm.value != PermissionDelegate.ContentPermission.VALUE_PROMPT) return GeckoResult.fromValue(perm.value)
+            val key = permissionKey(perm)
+            // A decision taken a moment ago (the page often asks twice before the first dialog is answered).
+            permissionAnswers[key]?.let { return GeckoResult.fromValue(it) }
             val r = GeckoResult<Int>()
-            push(Req.Permission(hostOf(perm.uri), perm, r))
+            val waiting = pendingPermissions[key]
+            if (waiting != null) { waiting += r; return r }
+            pendingPermissions[key] = mutableListOf(r)
+            fun ask() {
+                if (pendingPermissions.containsKey(key)) push(Req.Permission(hostOf(perm.uri), perm, r))
+            }
+            // Honour a stored choice first (Site settings, or an earlier run), otherwise ask and remember it.
+            val stored = runCatching {
+                Engine.runtime.storageController.getPermissions(perm.uri, perm.contextId, perm.privateMode)
+            }.getOrNull()
+            fun useStored(perms: List<PermissionDelegate.ContentPermission>?) {
+                val decided = perms?.firstOrNull {
+                    it.permission == perm.permission && it.thirdPartyOrigin == perm.thirdPartyOrigin
+                }?.value
+                if (decided != null && decided != PermissionDelegate.ContentPermission.VALUE_PROMPT) {
+                    pendingPermissions.remove(key)?.forEach { runCatching { it.complete(decided) } }
+                } else ask()
+            }
+            if (stored != null) stored.accept({ useStored(it) }, { ask() }) else ask()
             return r
         }
 
@@ -1117,7 +1241,21 @@ object Browser {
             session: GeckoSession, uri: String, video: Array<out PermissionDelegate.MediaSource>?,
             audio: Array<out PermissionDelegate.MediaSource>?, callback: PermissionDelegate.MediaCallback,
         ) {
-            push(Req.Media(hostOf(uri), video, audio, callback))
+            val host = mediaHost(uri)
+            // Camera/microphone answers are Gecko's to ask every time; reuse the one the user already gave.
+            if (!t.private) {
+                val sources = rememberableMedia(video, audio)
+                if (sources != null) {
+                    val decisions = sources.map { Prefs.mediaDecision(host, it) }
+                    if (decisions.all { it == true }) { callback.grant(cameraOf(video), micOf(audio)); return }
+                    if (decisions.any { it == false }) { callback.reject(); return }
+                }
+            }
+            val key = mediaKey(uri, t.private, video, audio)
+            val waiting = pendingMedia[key]
+            if (waiting != null) { waiting += PendingMedia(video, audio, callback); return }
+            pendingMedia[key] = mutableListOf(PendingMedia(video, audio, callback))
+            push(Req.Media(hostOf(uri), uri, t.private, video, audio, callback))
         }
     }
 

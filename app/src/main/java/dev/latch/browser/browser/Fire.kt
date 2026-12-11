@@ -80,6 +80,7 @@ object Fire {
         Downloads.clear()
         Prefs.forgetZoom { isFireproof(it) }
         Prefs.forgetHidden { isFireproof(it) }
+        Prefs.forgetMediaPerms { isFireproof(it) }
         Engine.pushCurtain()
         dev.latch.browser.net.Net.clearDisk()
         runCatching { Browser.app.cacheDir.listFiles()?.filter { it.name.startsWith("capture_") }?.forEach { it.delete() } }
@@ -87,6 +88,7 @@ object Fire {
         val sc = Engine.runtime.storageController
         val finish = {
             Prefs.clearTouched()
+            Browser.clearPermissionAnswers()
             keep.forEach { Prefs.touch(it) }
             burning = false
             val cbs = afterBurn.toList(); afterBurn.clear()

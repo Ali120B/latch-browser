@@ -1023,7 +1023,13 @@ private fun ClearDataDialog(onDone: () -> Unit) {
                 var flags = 0L
                 if (checked[1]) flags = flags or StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.DOM_STORAGES or StorageController.ClearFlags.AUTH_SESSIONS
                 if (checked[2]) flags = flags or StorageController.ClearFlags.ALL_CACHES
-                if (checked[3]) flags = flags or StorageController.ClearFlags.PERMISSIONS
+                if (checked[3]) {
+                    flags = flags or StorageController.ClearFlags.PERMISSIONS
+                    // Gecko's store is cleared asynchronously; drop Latch's own caches and camera/mic
+                    // choices right away so the next request asks again instead of reusing them.
+                    Browser.clearPermissionAnswers()
+                    Prefs.clearMediaPerms()
+                }
                 if (flags != 0L) Engine.runtime.storageController.clearData(flags)
                 if (checked[4]) Downloads.clear()
                 if (checked[5]) { Browser.closeAll(false, undoable = false); Browser.closeAll(true, undoable = false); Browser.forgetClosed() }

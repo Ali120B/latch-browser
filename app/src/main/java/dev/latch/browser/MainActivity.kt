@@ -79,10 +79,14 @@ class MainActivity : ComponentActivity(), Host {
         cb?.invoke(res.resultCode == RESULT_OK)
     }
 
+    private class PermRequest(val perms: Array<String>, val cb: (Boolean) -> Unit)
+    private val permQueue = ArrayDeque<PermRequest>()
+    private var permRunning = false
     private var permCb: ((Boolean) -> Unit)? = null
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        val cb = permCb; permCb = null
+        val cb = permCb; permCb = null; permRunning = false
         cb?.invoke(res.isNotEmpty() && res.values.all { it })
+        pumpPermissions()
     }
 
     private var fileCb: ((Array<Uri>?) -> Unit)? = null
@@ -364,9 +368,20 @@ class MainActivity : ComponentActivity(), Host {
     override fun requestAndroidPermissions(perms: Array<String>, cb: (Boolean) -> Unit) {
         val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) { cb(true); return }
-        permCb?.invoke(false)
-        permCb = cb
-        permLauncher.launch(missing.toTypedArray())
+        // Pages can ask for camera and microphone (or two sites' permissions) at once; Android only shows
+        // one system dialog at a time, so run them in order instead of cancelling the earlier request.
+        permQueue.addLast(PermRequest(missing.toTypedArray(), cb))
+        pumpPermissions()
+    }
+
+    private fun pumpPermissions() {
+        if (permRunning) return
+        val next = permQueue.removeFirstOrNull() ?: return
+        permRunning = true
+        permCb = next.cb
+        runCatching { permLauncher.launch(next.perms) }.onFailure {
+            permCb = null; permRunning = false; next.cb(false); pumpPermissions()
+        }
     }
 
     override fun pickFiles(mimeTypes: Array<String>, multiple: Boolean, capture: Boolean, cb: (Array<Uri>?) -> Unit) {

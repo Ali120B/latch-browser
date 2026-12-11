@@ -506,15 +506,33 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
         )
 
         SectionLabel("Permissions")
-        if (perms.isEmpty()) Text("This site hasn't asked for any permissions.", color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        @Suppress("UNUSED_VARIABLE") val mediaVersion = Prefs.mediaPermVersion.intValue
+        val mediaHost = Browser.mediaHost(tab.url)
+        // Camera/microphone choices only apply to normal tabs; private tabs always ask.
+        val media: Map<Int, Boolean> = if (tab.private) emptyMap() else Prefs.mediaPermissionsFor(mediaHost)
+        if (perms.isEmpty() && media.isEmpty()) Text("This site hasn't asked for any permissions.", color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        val permRows = perms.size + media.size
         perms.forEachIndexed { i, p ->
-            Surface(shape = segmentShape(i, perms.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+            Surface(shape = segmentShape(i, permRows), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(permName(p.permission), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(checked = p.value == PermissionDelegate.ContentPermission.VALUE_ALLOW, onCheckedChange = { on ->
-                        Engine.runtime.storageController.setPermission(p, if (on) PermissionDelegate.ContentPermission.VALUE_ALLOW else PermissionDelegate.ContentPermission.VALUE_DENY)
+                        // Through Browser so the in-process answer cache sees the change too.
+                        Browser.setPermission(p, if (on) PermissionDelegate.ContentPermission.VALUE_ALLOW else PermissionDelegate.ContentPermission.VALUE_DENY)
                         refresh++
                     })
+                }
+            }
+        }
+        // Camera and microphone aren't part of Gecko's permission store; Latch remembers them itself.
+        media.entries.forEachIndexed { j, (source, allowed) ->
+            Surface(shape = segmentShape(perms.size + j, permRows), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (source == PermissionDelegate.MediaSource.SOURCE_CAMERA) "Camera" else "Microphone",
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = allowed, onCheckedChange = { on -> Prefs.setMediaDecision(mediaHost, source, on) })
                 }
             }
         }

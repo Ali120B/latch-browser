@@ -55,6 +55,7 @@ object Prefs {
         neverSave.addAll(loadSet("neverSave"))
         awake.addAll(loadSet("awake"))
         loadHidden()
+        loadMediaPerms()
         loadProfiles()
     }
 
@@ -292,7 +293,7 @@ object Prefs {
             }
         }
         delegates.forEach { it.refresh() }
-        loadPins(); loadSpaces(); loadZoom(); loadHidden();
+        loadPins(); loadSpaces(); loadZoom(); loadHidden(); loadMediaPerms();
         fireproof.clear(); fireproof.addAll(loadSet("fireproof"))
         fireNever.clear(); fireNever.addAll(loadSet("fireNever"))
         neverSave.clear(); neverSave.addAll(loadSet("neverSave"))
@@ -490,6 +491,55 @@ object Prefs {
     fun removeHidden(host: String, selector: String) { if (hiddenMap[host]?.remove(selector) == true) saveHidden() }
     fun clearHidden(host: String) { if (hiddenMap.remove(host) != null) saveHidden() }
     fun forgetHidden(keep: (String) -> Boolean) { if (hiddenMap.keys.removeAll { !keep(it) }) saveHidden() }
+
+    // Camera and microphone decisions, per site. GeckoView asks for these on every request and does not
+    // remember the answer, so Latch keeps it here (Site settings shows the toggles).
+    private val mediaPerms = HashMap<String, MutableMap<Int, Boolean>>()
+    /** Bumped when a media decision changes, so screens showing it refresh. */
+    val mediaPermVersion = androidx.compose.runtime.mutableIntStateOf(0)
+
+    private fun loadMediaPerms() {
+        mediaPerms.clear()
+        val o = runCatching { JSONObject(sp.getString("mediaPerms", "{}")!!) }.getOrDefault(JSONObject())
+        o.keys().forEach { host ->
+            val m = o.optJSONObject(host) ?: return@forEach
+            val decisions = HashMap<Int, Boolean>()
+            m.keys().forEach { k ->
+                val source = when (k) { "camera" -> 0; "microphone" -> 2; else -> -1 }
+                if (source >= 0) decisions[source] = m.optBoolean(k)
+            }
+            if (decisions.isNotEmpty()) mediaPerms[host] = decisions
+        }
+    }
+
+    private fun saveMediaPerms() {
+        val o = JSONObject()
+        mediaPerms.forEach { (host, decisions) ->
+            if (decisions.isEmpty()) return@forEach
+            val m = JSONObject()
+            decisions.forEach { (source, allow) -> m.put(if (source == 0) "camera" else "microphone", allow) }
+            o.put(host, m)
+        }
+        sp.edit { putString("mediaPerms", o.toString()) }
+        mediaPermVersion.intValue++
+    }
+
+    fun mediaDecision(host: String, source: Int): Boolean? = mediaPerms[host]?.get(source)
+    fun mediaPermissionsFor(host: String): Map<Int, Boolean> = mediaPerms[host]?.toSortedMap() ?: emptyMap()
+
+    fun setMediaDecision(host: String, source: Int, allow: Boolean) {
+        if (host.isBlank()) return
+        mediaPerms.getOrPut(host) { HashMap() }[source] = allow
+        saveMediaPerms()
+    }
+
+    fun forgetMediaPerms(keep: (String) -> Boolean) {
+        if (mediaPerms.keys.removeAll { !keep(it) }) saveMediaPerms()
+    }
+
+    fun clearMediaPerms() {
+        if (mediaPerms.isNotEmpty()) { mediaPerms.clear(); saveMediaPerms() }
+    }
 
     private val touched by lazy { loadSet("fireTouched").toMutableSet() }
     fun touch(domain: String) { if (domain.isNotBlank() && touched.add(domain)) saveSet("fireTouched", touched) }

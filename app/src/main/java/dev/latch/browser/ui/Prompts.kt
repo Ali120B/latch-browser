@@ -163,8 +163,8 @@ fun PromptHost() {
             }
             if (req.perm.permission == PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION) (Browser.host as? dev.latch.browser.MainActivity)?.askNotificationsOnce()
             PermissionDialog(icon, req.host, what,
-                onAllow = { req.r.complete(PermissionDelegate.ContentPermission.VALUE_ALLOW); done() },
-                onDeny = { req.r.complete(PermissionDelegate.ContentPermission.VALUE_DENY); done() })
+                onAllow = { Browser.resolvePermission(req, PermissionDelegate.ContentPermission.VALUE_ALLOW); done() },
+                onDeny = { Browser.resolvePermission(req, PermissionDelegate.ContentPermission.VALUE_DENY); done() })
         }
 
         is Req.Media -> {
@@ -172,8 +172,8 @@ fun PromptHost() {
             val mic = req.audio?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_MICROPHONE } ?: req.audio?.firstOrNull()
             val what = listOfNotNull(cam?.let { "camera" }, mic?.let { "microphone" }).joinToString(" and ").ifBlank { "media devices" }
             PermissionDialog(if (cam != null) Sym.CameraAlt else Sym.Mic, req.host, "use your $what",
-                onAllow = { req.cb.grant(cam, mic); done() },
-                onDeny = { req.cb.reject(); done() })
+                onAllow = { Browser.grantMedia(req); done() },
+                onDeny = { Browser.denyMedia(req); done() })
         }
 
         is Req.Confirm -> AlertDialog(
