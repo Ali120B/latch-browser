@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,6 +59,7 @@ import dev.latch.browser.data.Prefs
 import dev.latch.browser.ui.LatchTheme
 import dev.latch.browser.ui.MIcon
 import dev.latch.browser.ui.Sym
+import dev.latch.browser.ui.settledImePadding
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
@@ -235,8 +242,16 @@ class PwaActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun PwaScreen(activity: PwaActivity, pwa: Pwa, session: GeckoSession) {
+        // This window has no Compose text fields, so the keyboard always belongs to the webpage:
+        // end GeckoView at its settled height (one resize per show/hide, none per frame) so a field
+        // scrolled under the keyboard comes back into view when typing resumes.
+        val ime = WindowInsets.isImeVisible
+        val imeSource = WindowInsets.imeAnimationSource
+        val imeTarget = WindowInsets.imeAnimationTarget
+        val density = LocalDensity.current
         val bg = remember(pwa.backgroundColor) {
             runCatching { AndroidColor.parseColor(pwa.backgroundColor ?: pwa.themeColor ?: "#101014") }
                 .getOrDefault(AndroidColor.parseColor("#101014"))
@@ -288,7 +303,7 @@ class PwaActivity : ComponentActivity() {
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 AndroidView(
                     factory = { GeckoView(it).apply { setSession(session) } },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().settledImePadding(imeSource, imeTarget, ime, density),
                 )
             }
             if (!ready) {

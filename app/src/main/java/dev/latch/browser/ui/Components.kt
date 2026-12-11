@@ -66,6 +66,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -172,6 +175,44 @@ fun ArcSheet(
 
 fun Modifier.pointerInputTap(onTap: () -> Unit): Modifier =
     this.pointerInput(Unit) { detectTapGestures { onTap() } }
+
+/**
+ * The keyboard height the page should end at, once the IME animation has settled:
+ * [WindowInsets.imeAnimationSource] is the inset before the animation and
+ * [WindowInsets.imeAnimationTarget] the final one, so the smaller of the two is the pre-animation
+ * height while opening (no resize during the slide), zero while closing (full size immediately),
+ * and the final height once settled. Read in layout, so this never recomposes per frame.
+ */
+internal fun settledImeBottomPx(source: WindowInsets, target: WindowInsets, density: Density): Int =
+    minOf(source.getBottom(density), target.getBottom(density))
+
+/**
+ * Ends a webpage (GeckoView) at the keyboard's settled height — exactly one surface resize per
+ * keyboard show/hide, never one per animation frame. Without this a textbox the user has scrolled
+ * under the keyboard stays under it: Gecko scrolls the caret to the bottom of the full-height
+ * layout viewport when typing resumes. Only apply this when the webpage owns the keyboard; Latch's
+ * own text fields (search sheet, find bar, settings) must not resize the page behind them.
+ */
+internal fun Modifier.settledImePadding(
+    source: WindowInsets,
+    target: WindowInsets,
+    active: Boolean,
+    density: Density,
+): Modifier {
+    if (!active) return this
+    return layout { measurable, constraints ->
+        val bottom = settledImeBottomPx(source, target, density)
+        val contentHeight = (constraints.maxHeight - bottom).coerceAtLeast(0)
+        val placeable = measurable.measure(
+            constraints.copy(
+                minHeight = minOf(constraints.minHeight, contentHeight),
+                maxHeight = contentHeight,
+            ),
+        )
+        val height = if (constraints.hasFixedHeight) constraints.maxHeight else placeable.height + bottom
+        layout(constraints.maxWidth, height) { placeable.place(0, 0) }
+    }
+}
 
 /** Favicon in a tinted container; falls back to the site's first letter. */
 @Composable

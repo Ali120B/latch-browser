@@ -31,7 +31,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -102,6 +105,14 @@ fun LatchRoot(activity: MainActivity) {
     var gecko by remember { mutableStateOf<GeckoView?>(null) }
     val tab = Browser.current
     val dark = isAppDark()
+    val ime = WindowInsets.isImeVisible
+    val imeSource = WindowInsets.imeAnimationSource
+    val imeTarget = WindowInsets.imeAnimationTarget
+    // The keyboard belongs to the webpage only when no Compose text field owns it (search sheet/URL bar,
+    // find bar, tab switcher, settings). Only then may the page end at the keyboard (see
+    // Modifier.settledImePadding); for Latch's own fields the page behind them must not resize at all.
+    val pageKeyboard = ime && sheet == null && screen == Screen.None && !switcher && !finding &&
+        !Browser.fullscreen && !MainActivity.inPip
     val snackHost = remember { SnackbarHostState() }
     if (sheet != null) lastSheet = sheet
 
@@ -314,16 +325,19 @@ fun LatchRoot(activity: MainActivity) {
 
     androidx.compose.material3.Surface(color = cs.surface, contentColor = cs.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize()) {
-        // The keyboard never resizes this layout — for a website field or for Latch's own (search sheet,
-        // find bar, settings). GeckoView already receives the IME inset itself
-        // (GeckoDisplay.windowInsetsChanged → GeckoSession.onKeyboardHeight) and pans/zooms its visual
-        // viewport to the focused field, compositor-side, with no surface resize or reflow. Shrinking
-        // GeckoView from Compose on top of that resized the surface on every animation frame (choppy)
-        // and double-counted the keyboard height. The bottom bar likewise stays pinned to the bottom of
-        // the window, composed and rendered, simply covered by the keyboard while it is up.
+        // Only a webpage-owned keyboard ends the page, and only once it has settled (see
+        // Modifier.settledImePadding in Components.kt): GeckoView pans to a newly focused field on its
+        // own, but a field the user scrolled under the keyboard would stay there — Gecko scrolls the
+        // caret to the bottom of the full-height layout viewport when typing resumes. Following the
+        // animated IME inset instead resizes GeckoView's surface every frame (choppy), so the page
+        // keeps its size while the keyboard slides in and takes the settled height in one resize.
+        // Latch's own fields (search sheet, find bar, settings) never resize the page. The bottom bar
+        // stays pinned to the bottom of the window, composed and rendered, covered by the keyboard.
         Column(Modifier.fillMaxSize()) {
             if (!Browser.fullscreen && !MainActivity.inPip) Box(Modifier.fillMaxWidth().background(statusColor).windowInsetsTopHeight(WindowInsets.statusBars))
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().settledImePadding(imeSource, imeTarget, pageKeyboard, density)
+            ) {
                 val epoch = Browser.viewEpoch
                 val coverUp = switcher || screen != Screen.None
                 val coverColor = cs.surface.toArgb()
@@ -370,7 +384,10 @@ fun LatchRoot(activity: MainActivity) {
                     // The layer is only attached while a tab swipe is animating. Keeping a graphicsLayer on the
                     // GeckoView permanently forces an extra compositing pass and made scrolling feel heavy.
                     modifier = pageModifier.layout { m, c ->
-                        val extra = if (collapsible) (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else 0
+                        // Settled webpage keyboard: the surface must end at the keyboard top, so no
+                        // extra height reaching under the (hidden-behind-keyboard) bar either.
+                        val kbBottom = if (pageKeyboard) settledImeBottomPx(imeSource, imeTarget, density) else 0
+                        val extra = if (collapsible && kbBottom == 0) (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else 0
                         val h = c.maxHeight + extra
                         val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                         layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
@@ -421,9 +438,17 @@ fun LatchRoot(activity: MainActivity) {
                     // The bar's reserved space collapses with the hide animation, so the page grows into it
                     // instead of leaving a black strip behind. Read in layout, not composition: no recompose
                     // per animation frame, and GeckoView's measured height stays constant (see pageModifier).
-                    // Deliberately independent of the keyboard: while it is up the bar (and the page above
-                    // it) stay exactly where they are, under the keyboard.
-                    val h = if (collapsible) (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else reservedBarPx
+                    // While a webpage keyboard is settled open the bar reserves nothing above it: the
+                    // page already ends at the keyboard top via settledImePadding, in the same layout
+                    // pass that collapses this spacer (one resize, not per animation frame). The bar
+                    // itself stays pinned at the window bottom, under the keyboard. During the opening
+                    // slide the settled height is still the old one, so nothing moves yet.
+                    val kbBottom = if (pageKeyboard) settledImeBottomPx(imeSource, imeTarget, density) else 0
+                    val h = when {
+                        kbBottom > 0 -> 0
+                        collapsible -> (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt()
+                        else -> reservedBarPx
+                    }
                     val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                     layout(p.width, h) { p.place(0, 0) }
                 }
