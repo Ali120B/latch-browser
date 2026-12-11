@@ -832,12 +832,13 @@ object Notifier : WebNotificationDelegate {
             val open = PendingIntent.getActivity(c, item.id.toInt(), Downloads.openIntent(item), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.setContentIntent(open).addAction(0, "Open", open)
         } else {
-            b.setContentIntent(downloadsIntent(FINISHED_ID))
+            b.setContentIntent(downloadsIntent(FINISHED_ID.toLong()))
             val retry = finished.firstOrNull { it.failed }?.task?.takeIf { it.canRetry }
             if (retry != null) b.addAction(0, "Retry", DownloadActionReceiver.retryPending(c, retry.id, retry.source))
-            b.setStyle(NotificationCompat.InboxStyle().apply {
-                finished.forEach { addLine(if (it.failed) "Failed · ${it.name}" else it.name) }
-            })
+            // Don't use apply {} here: NotificationCompat.Style has its own apply(NotificationBuilderWithBuilderAccessor).
+            val style = NotificationCompat.InboxStyle()
+            finished.forEach { style.addLine(if (it.failed) "Failed · ${it.name}" else it.name) }
+            b.setStyle(style)
         }
         nm().notify(FINISHED_ID, b.build())
     }
