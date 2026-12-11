@@ -187,11 +187,16 @@ internal fun settledImeBottomPx(source: WindowInsets, target: WindowInsets, dens
     minOf(source.getBottom(density), target.getBottom(density))
 
 /**
- * Ends a webpage (GeckoView) at the keyboard's settled height — exactly one surface resize per
+ * Ends a webpage (GeckoView) near the keyboard's settled height — exactly one surface resize per
  * keyboard show/hide, never one per animation frame. Without this a textbox the user has scrolled
  * under the keyboard stays under it: Gecko scrolls the caret to the bottom of the full-height
  * layout viewport when typing resumes. Only apply this when the webpage owns the keyboard; Latch's
  * own text fields (search sheet, find bar, settings) must not resize the page behind them.
+ *
+ * Only half the inset is applied to the surface: GeckoView additionally offsets its visual viewport
+ * by the keyboard height it receives itself, so ending the surface exactly at the keyboard top
+ * leaves roughly a keyboard-height of filler under a revealed field. Half lands the field about
+ * halfway between the visual-viewport bottom and the keyboard.
  */
 internal fun Modifier.settledImePadding(
     source: WindowInsets,
@@ -201,7 +206,7 @@ internal fun Modifier.settledImePadding(
 ): Modifier {
     if (!active) return this
     return layout { measurable, constraints ->
-        val bottom = settledImeBottomPx(source, target, density)
+        val bottom = settledImeBottomPx(source, target, density) / 2
         val contentHeight = (constraints.maxHeight - bottom).coerceAtLeast(0)
         val placeable = measurable.measure(
             constraints.copy(
