@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -103,7 +102,6 @@ fun LatchRoot(activity: MainActivity) {
     var gecko by remember { mutableStateOf<GeckoView?>(null) }
     val tab = Browser.current
     val dark = isAppDark()
-    val ime = WindowInsets.isImeVisible
     val snackHost = remember { SnackbarHostState() }
     if (sheet != null) lastSheet = sheet
 
@@ -294,7 +292,10 @@ fun LatchRoot(activity: MainActivity) {
     // Leaving reader (✕, Back, or navigating to another page) brings the browser bar back.
     LaunchedEffect(reading) { if (!reading) Browser.showBar() }
     val barShown = !Browser.fullscreen && !MainActivity.inPip && !reading
-    val collapsible = Prefs.autoHideBar && barShown && !ime
+    // The keyboard must not enter this: toggling it reset GeckoView's dynamic-toolbar/clipping state (a
+    // surface resize) on every keyboard show/hide, and the bar is behind the keyboard then anyway, so
+    // there is nothing to gain by forcing it shown. The bar simply stays as it is, under the keyboard.
+    val collapsible = Prefs.autoHideBar && barShown
     val density = LocalDensity.current
     val barPx = remember(density) { mutableIntStateOf(with(density) { 82.dp.roundToPx() }) }
     val navBarInsets = WindowInsets.navigationBars
@@ -313,9 +314,14 @@ fun LatchRoot(activity: MainActivity) {
 
     androidx.compose.material3.Surface(color = cs.surface, contentColor = cs.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize()) {
-        // The page (and the bar above the keyboard) must end where the keyboard starts, or Gecko scrolls the
-        // focused textbox to the bottom of its full-height view — behind the keyboard.
-        Column(Modifier.fillMaxSize().imePadding()) {
+        // The keyboard never resizes this layout — for a website field or for Latch's own (search sheet,
+        // find bar, settings). GeckoView already receives the IME inset itself
+        // (GeckoDisplay.windowInsetsChanged → GeckoSession.onKeyboardHeight) and pans/zooms its visual
+        // viewport to the focused field, compositor-side, with no surface resize or reflow. Shrinking
+        // GeckoView from Compose on top of that resized the surface on every animation frame (choppy)
+        // and double-counted the keyboard height. The bottom bar likewise stays pinned to the bottom of
+        // the window, composed and rendered, simply covered by the keyboard while it is up.
+        Column(Modifier.fillMaxSize()) {
             if (!Browser.fullscreen && !MainActivity.inPip) Box(Modifier.fillMaxWidth().background(statusColor).windowInsetsTopHeight(WindowInsets.statusBars))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val epoch = Browser.viewEpoch
@@ -409,17 +415,14 @@ fun LatchRoot(activity: MainActivity) {
                     else HomeScreen(activity, onSearch = { sheet = Sheet.Search() })
                 }
                 if (finding && tab != null) FindBar(tab, onClose = { finding = false }, modifier = Modifier.align(Alignment.TopCenter))
-                // Saved logins for the focused sign-in field (Latch's password manager), above the keyboard.
-                val offer = Browser.loginOffer
-                if (offer != null && offer.tabId == tab?.id && !finding && !switcher && screen == Screen.None && sheet == null) {
-                    LoginBar(offer, Modifier.align(Alignment.BottomCenter))
-                }
             }
             if (barShown) Spacer(
                 Modifier.layout { measurable, constraints ->
                     // The bar's reserved space collapses with the hide animation, so the page grows into it
                     // instead of leaving a black strip behind. Read in layout, not composition: no recompose
                     // per animation frame, and GeckoView's measured height stays constant (see pageModifier).
+                    // Deliberately independent of the keyboard: while it is up the bar (and the page above
+                    // it) stay exactly where they are, under the keyboard.
                     val h = if (collapsible) (reservedBarPx * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else reservedBarPx
                     val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                     layout(p.width, h) { p.place(0, 0) }
@@ -429,7 +432,7 @@ fun LatchRoot(activity: MainActivity) {
 
         if (barShown) {
             BottomBar(
-                modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
+                modifier = Modifier.align(Alignment.BottomCenter),
                 hidden = { hide.value },
                 onBarHeight = { barPx.intValue = it },
                 tab = tab,
@@ -457,6 +460,15 @@ fun LatchRoot(activity: MainActivity) {
                     }
                 },
             )
+        }
+
+        // Saved logins for the focused sign-in field (Latch's password manager), as a bar above the
+        // keyboard. This small Compose bar is the one thing that follows the keyboard: the page and the
+        // bottom bar underneath it do not resize or move. Measured after the bottom bar and hidden while
+        // any sheet is up, so its imePadding cannot consume insets the search sheet needs.
+        val offer = Browser.loginOffer
+        if (offer != null && offer.tabId == tab?.id && !finding && !switcher && screen == Screen.None && sheet == null) {
+            LoginBar(offer, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
         }
 
         // ---- Tab switcher
