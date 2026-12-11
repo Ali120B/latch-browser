@@ -527,6 +527,7 @@ fun LatchRoot(activity: MainActivity) {
             when (sc) {
                 Screen.None -> Box(Modifier)
                 Screen.Settings -> SettingsScreen(activity, state = settingsScroll, onBack = { settingsChild = false; screen = Screen.None }, onOpen = { settingsChild = true; screen = it })
+                Screen.Profiles -> ProfilesScreen(onBack = { screen = Screen.Settings })
                 Screen.History -> HistoryScreen(onBack = { screen = if (settingsChild) Screen.Settings else Screen.None })
                 Screen.Downloads -> DownloadsScreen(activity, onBack = { screen = if (settingsChild) Screen.Settings else Screen.None })
                 Screen.Extensions -> ExtensionsScreen(onBack = { screen = if (settingsChild) Screen.Settings else Screen.None })

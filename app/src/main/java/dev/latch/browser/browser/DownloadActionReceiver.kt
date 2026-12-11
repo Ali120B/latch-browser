@@ -10,6 +10,7 @@ import android.net.Uri
 class DownloadActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, -1L)
+        val notifId = intent.getIntExtra(EXTRA_NOTIF, -1)
         when (intent.action) {
             ACTION_CANCEL -> if (id >= 0) Downloads.cancel(context, id)
             ACTION_CANCEL_ALL -> Downloads.cancelAll(context)
@@ -18,7 +19,8 @@ class DownloadActionReceiver : BroadcastReceiver() {
             ACTION_RESUME -> if (id >= 0) Downloads.resume(context, id)
             ACTION_PAUSE_ALL -> Downloads.pauseAll(context)
             ACTION_RESUME_ALL -> Downloads.resumeAll(context)
-            ACTION_CLEAR_FINISHED -> Notifier.clearFinished()
+            ACTION_CLEAR_FINISHED -> Notifier.clearFinished(context)
+            ACTION_DISMISS_FINISHED -> if (notifId >= 0) Notifier.dismissFinished(context, notifId)
         }
     }
 
@@ -31,7 +33,9 @@ class DownloadActionReceiver : BroadcastReceiver() {
         const val ACTION_PAUSE_ALL = "dev.latch.browser.DOWNLOAD_PAUSE_ALL"
         const val ACTION_RESUME_ALL = "dev.latch.browser.DOWNLOAD_RESUME_ALL"
         const val ACTION_CLEAR_FINISHED = "dev.latch.browser.DOWNLOAD_CLEAR_FINISHED"
+        const val ACTION_DISMISS_FINISHED = "dev.latch.browser.DOWNLOAD_DISMISS_FINISHED"
         private const val EXTRA_ID = "id"
+        private const val EXTRA_NOTIF = "notif"
         private const val EXTRA_SOURCE = "source"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -50,6 +54,14 @@ class DownloadActionReceiver : BroadcastReceiver() {
         fun resumeAllPending(ctx: Context): PendingIntent = allPending(ctx, ACTION_RESUME_ALL, 3)
 
         fun clearFinishedPending(ctx: Context): PendingIntent = allPending(ctx, ACTION_CLEAR_FINISHED, 4)
+
+        /** Swiping one finished download away removes just that one, and refreshes the group summary. */
+        fun dismissFinishedPending(ctx: Context, notifId: Int): PendingIntent {
+            val i = Intent(ctx, DownloadActionReceiver::class.java).setAction(ACTION_DISMISS_FINISHED)
+                .putExtra(EXTRA_NOTIF, notifId)
+                .setData(Uri.parse("ark://download/$ACTION_DISMISS_FINISHED/$notifId"))
+            return PendingIntent.getBroadcast(ctx, notifId, i, FLAGS)
+        }
 
         private fun allPending(ctx: Context, action: String, code: Int): PendingIntent =
             PendingIntent.getBroadcast(ctx, code, Intent(ctx, DownloadActionReceiver::class.java).setAction(action), FLAGS)

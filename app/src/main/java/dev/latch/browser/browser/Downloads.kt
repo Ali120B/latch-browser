@@ -700,8 +700,9 @@ object Downloads {
 object Notifier : WebNotificationDelegate {
     private const val DL = "downloads"
     private const val WEB = "web"
-    /** One notification for the downloads that just finished, instead of one per file. */
-    private const val FINISHED_ID = 90_002
+    /** Downloads that finish get their own notification, grouped under one summary when there are several. */
+    private const val FINISHED_GROUP = "downloads.finished"
+    private const val FINISHED_SUMMARY_ID = 90_002
     private const val FINISHED_KEEP = 5
     private const val FINISHED_FOR = 10 * 60_000L
     private val web = HashMap<String, Pair<Int, WebNotification>>()
@@ -731,6 +732,7 @@ object Notifier : WebNotificationDelegate {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         Thread {
             for (id in 20_000..20_199) nm.cancel(id)
+            nm.cancel(FINISHED_SUMMARY_ID)
             if (!DownloadService.isRunning) nm.cancel(90_001)
         }.start()
     }
@@ -768,21 +770,24 @@ object Notifier : WebNotificationDelegate {
 
     fun done(c: Context, id: Long, item: Downloads.Item) {
         ensureChannels(c); if (!allowed()) return
-        // The fallback progress notification (posted when the service couldn't run) is replaced by the summary.
-        nm().cancel(Downloads.notificationId(id))
-        recordFinished(c, Finished(item.name, "${Downloads.formatBytes(c, item.size)} · Download complete", failed = false, item = item))
+        // Replace the progress notification with this file's finished notification.
+        val notifId = Downloads.notificationId(id)
+        nm().cancel(notifId)
+        recordFinished(c, Finished(notifId, item.name, "${Downloads.formatBytes(c, item.size)} · Download complete", failed = false, item = item))
     }
 
     fun failed(c: Context, task: Downloads.Task) {
         ensureChannels(c); if (!allowed()) return
-        nm().cancel(Downloads.notificationId(task.id))
+        val notifId = Downloads.notificationId(task.id)
+        nm().cancel(notifId)
         recordFinished(
             c,
-            Finished(task.name, "Failed · ${task.error ?: "Something went wrong"}", failed = true, task = task),
+            Finished(notifId, task.name, "Failed · ${task.error ?: "Something went wrong"}", failed = true, task = task),
         )
     }
 
     private class Finished(
+        val notifId: Int,
         val name: String,
         val text: String,
         val failed: Boolean,
@@ -791,59 +796,85 @@ object Notifier : WebNotificationDelegate {
         val at: Long = System.currentTimeMillis(),
     )
 
-    /** Completions and failures share one notification, so several downloads don't stack in the shade. */
+    /** Finished downloads, newest first. Each has its own notification; several are grouped under a summary. */
     private val finished = mutableListOf<Finished>()
 
     private fun recordFinished(c: Context, f: Finished) {
         val now = System.currentTimeMillis()
         // A download is reported once; drop older copies and anything from a previous session of use.
-        finished.removeAll { (it.name == f.name && it.failed == f.failed) || now - it.at > FINISHED_FOR }
+        finished.removeAll { old ->
+            val drop = (old.name == f.name && old.failed == f.failed) || now - old.at > FINISHED_FOR
+            if (drop && old.notifId != f.notifId) nm().cancel(old.notifId)
+            drop
+        }
         finished.add(0, f)
-        while (finished.size > FINISHED_KEEP) finished.removeAt(finished.lastIndex)
+        while (finished.size > FINISHED_KEEP) nm().cancel(finished.removeAt(finished.lastIndex).notifId)
         showFinished(c)
     }
 
     private fun showFinished(c: Context) {
         if (finished.isEmpty()) return
+        // One file looks like any other download notification; two or more become a group with a summary.
+        val grouped = finished.size > 1
+        for (f in finished) {
+            val b = NotificationCompat.Builder(c, DL)
+                .setSmallIcon(if (f.failed) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done)
+                .setContentTitle(f.name)
+                .setContentText(f.text)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setDeleteIntent(DownloadActionReceiver.dismissFinishedPending(c, f.notifId))
+            if (grouped) b.setGroup(FINISHED_GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            val item = f.item
+            if (item != null) {
+                val open = PendingIntent.getActivity(c, item.id.toInt(), Downloads.openIntent(item), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                b.setContentIntent(open).addAction(0, "Open", open)
+            } else {
+                b.setContentIntent(downloadsIntent(f.notifId.toLong()))
+                val retry = f.task?.takeIf { it.canRetry }
+                if (retry != null) b.addAction(0, "Retry", DownloadActionReceiver.retryPending(c, retry.id, retry.source))
+            }
+            nm().notify(f.notifId, b.build())
+        }
+        if (!grouped) { nm().cancel(FINISHED_SUMMARY_ID); return }
         val complete = finished.count { !it.failed }
         val failed = finished.size - complete
-        val one = finished.size == 1
-        val title = when {
-            one -> finished[0].name
-            failed == 0 -> "$complete downloads complete"
-            complete == 0 -> "$failed downloads failed"
-            else -> "Downloads finished"
-        }
         val text = when {
-            one -> finished[0].text
             failed == 0 -> "$complete downloads complete"
             complete == 0 -> "$failed downloads failed"
             else -> "$complete complete · $failed failed"
         }
         val b = NotificationCompat.Builder(c, DL)
             .setSmallIcon(if (failed > 0) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done)
-            .setContentTitle(title)
+            .setContentTitle("Downloads finished")
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
+            .setGroup(FINISHED_GROUP)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setContentIntent(downloadsIntent(FINISHED_SUMMARY_ID.toLong()))
             .setDeleteIntent(DownloadActionReceiver.clearFinishedPending(c))
-        val item = finished.firstOrNull { !it.failed }?.item
-        if (one && item != null) {
-            val open = PendingIntent.getActivity(c, item.id.toInt(), Downloads.openIntent(item), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.setContentIntent(open).addAction(0, "Open", open)
-        } else {
-            b.setContentIntent(downloadsIntent(FINISHED_ID.toLong()))
-            val retry = finished.firstOrNull { it.failed }?.task?.takeIf { it.canRetry }
-            if (retry != null) b.addAction(0, "Retry", DownloadActionReceiver.retryPending(c, retry.id, retry.source))
-            // Don't use apply {} here: NotificationCompat.Style has its own apply(NotificationBuilderWithBuilderAccessor).
-            val style = NotificationCompat.InboxStyle()
-            finished.forEach { style.addLine(if (it.failed) "Failed · ${it.name}" else it.name) }
-            b.setStyle(style)
-        }
-        nm().notify(FINISHED_ID, b.build())
+        // Don't use apply {} here: NotificationCompat.Style has its own apply(NotificationBuilderWithBuilderAccessor).
+        val style = NotificationCompat.InboxStyle()
+        finished.forEach { style.addLine(if (it.failed) "Failed · ${it.name}" else it.name) }
+        b.setStyle(style)
+        nm().notify(FINISHED_SUMMARY_ID, b.build())
     }
 
-    fun clearFinished() { finished.clear() }
+    fun clearFinished(c: Context) {
+        ensureChannels(c)
+        finished.forEach { nm().cancel(it.notifId) }
+        nm().cancel(FINISHED_SUMMARY_ID)
+        finished.clear()
+    }
+
+    fun dismissFinished(c: Context, notifId: Int) {
+        ensureChannels(c)
+        finished.removeAll { it.notifId == notifId }
+        nm().cancel(notifId)
+        if (finished.isEmpty()) nm().cancel(FINISHED_SUMMARY_ID) else showFinished(c)
+    }
 
     fun cancel(c: Context, id: Long) { ensureChannels(c); nm().cancel(Downloads.notificationId(id)) }
 
