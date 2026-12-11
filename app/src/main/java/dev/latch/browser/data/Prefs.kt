@@ -178,6 +178,7 @@ object Prefs {
     var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never, 4 custom
     var sleepCustomMinutes by Pref("sleepCustomMinutes", 15) // used when sleepAfter == 4
     var closeAfter by Pref("closeAfter", 0)        // close tabs not used for: 0 never, 1 a day, 2 a week, 3 a month
+    var keepSwitcherPosition by Pref("keepSwitcherPosition", true) // closing a tab keeps the card you're viewing in the switcher
     var preconnect by Pref("preconnect", true)     // open the connection to a site while its address is still being typed
     var readerSize by Pref("readerSize", 100)      // reading mode text size, in percent
     var geckoPrefsApplied by Pref("geckoPrefsApplied", "") // fingerprint of the engine preferences last written to the profile
@@ -211,6 +212,9 @@ object Prefs {
     val profiles = mutableStateListOf<BrowserProfile>()
     var activeProfileId by mutableStateOf("default")
         private set
+    // The built-in profile keeps its id "default" but can be renamed and recoloured like any other.
+    var defaultProfileName by Pref("defaultProfileName", "Personal")
+    var defaultProfileColor by Pref("defaultProfileColor", 0L)
 
     fun loadProfiles() {
         profiles.clear()
@@ -243,6 +247,20 @@ object Prefs {
         return profile
     }
 
+    /** Renames and recolours a profile. The default profile's id stays "default". */
+    fun updateProfile(id: String, name: String, color: Long) {
+        val clean = name.trim().take(24).ifBlank { profileName(id) }
+        if (id == "default") {
+            defaultProfileName = clean
+            defaultProfileColor = color
+            return
+        }
+        val i = profiles.indexOfFirst { it.id == id }
+        if (i < 0) return
+        profiles[i] = profiles[i].copy(name = clean, color = color)
+        saveProfiles()
+    }
+
     /** Drops a profile's settings entry. Call Browser.deleteProfile() so its tabs and history go too. */
     fun removeProfile(id: String) {
         if (id == "default") return
@@ -251,7 +269,9 @@ object Prefs {
         if (activeProfileId == id) activateProfile("default")
     }
 
-    fun profileColor(id: String): Long? = profiles.firstOrNull { it.id == id }?.color?.takeIf { it != 0L }
+    fun profileColor(id: String): Long? =
+        if (id == "default") defaultProfileColor.takeIf { it != 0L }
+        else profiles.firstOrNull { it.id == id }?.color?.takeIf { it != 0L }
 
     fun activateProfile(id: String) {
         if (id != "default" && profiles.none { it.id == id }) return
@@ -259,7 +279,8 @@ object Prefs {
         sp.edit { putString("activeProfileId", id) }
     }
 
-    fun profileName(id: String): String = if (id == "default") "Personal" else profiles.firstOrNull { it.id == id }?.name ?: "Personal"
+    fun profileName(id: String): String =
+        if (id == "default") defaultProfileName else profiles.firstOrNull { it.id == id }?.name ?: "Personal"
     fun profileContextId(id: String): String? = id.takeUnless { it == "default" }
 
     /** Settings snapshot for the password-encrypted portable backup. Firefox sign-in state and updater state stay device-local. */

@@ -420,7 +420,7 @@ fun SettingsScreen(
                 }
             }
             item {
-                SettingBlock("How sleeping works", 1, 4) {
+                SettingBlock("How sleeping works", 1, 5) {
                     Text(
                         "Sleeping tabs save memory and restore your place when reopened. Media, calls, private tabs and sites marked Keep awake are exempt.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -428,13 +428,19 @@ fun SettingsScreen(
                 }
             }
             item {
-                ChoiceGroup("Close tabs you haven't used for", listOf("Never", "A day", "A week", "A month"), Prefs.closeAfter, index = 2, count = 4) { Prefs.closeAfter = it; Browser.sleepCheck() }
+                ChoiceGroup("Close tabs you haven't used for", listOf("Never", "A day", "A week", "A month"), Prefs.closeAfter, index = 2, count = 5) { Prefs.closeAfter = it; Browser.sleepCheck() }
             }
             item {
                 ToggleRow(
-                    "Connect ahead while typing", Prefs.preconnect, 3, 4,
+                    "Connect ahead while typing", Prefs.preconnect, 3, 5,
                     "Opens the connection to your search engine, and to a site whose address Latch recognises, before you press Go. Never in private tabs.",
                 ) { Prefs.preconnect = it }
+            }
+            item {
+                ToggleRow(
+                    "Keep switcher position", Prefs.keepSwitcherPosition, 4, 5,
+                    "Closing a tab stays on the card you're viewing instead of jumping to the current tab.",
+                ) { Prefs.keepSwitcherPosition = it }
             }
 
             item { SectionLabel("Sites") }
@@ -682,22 +688,36 @@ fun SettingsScreen(
     if (studio) ThemeStudioDialog { studio = false }
 }
 
-/** Profiles as a page: every profile with its letter avatar, switch, create and delete. */
+/** Profiles as a page: switch, create, rename/recolour and delete. */
 @Composable
 fun ProfilesScreen(onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    var createDialog by remember { mutableStateOf(false) }
+    var editorOpen by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
     var name by remember { mutableStateOf("") }
     var color by remember { mutableStateOf(0L) }
     var hue by remember { mutableStateOf(340f) }
     var sat by remember { mutableStateOf(0.6f) }
     var value by remember { mutableStateOf(0.85f) }
     var custom by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
     fun setHsv() {
         color = Color.hsv(hue, sat, value).toArgb().toLong() and 0xFFFFFFFFL
     }
-    val profiles = listOf(dev.latch.browser.data.BrowserProfile("default", "Personal")) + Prefs.profiles
+    fun openEditor(profile: dev.latch.browser.data.BrowserProfile?) {
+        editing = profile
+        name = profile?.name ?: ""
+        color = profile?.color ?: 0L
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV((color.takeIf { it != 0L } ?: Color(0xFF8E3F63).toArgb().toLong()).toInt(), hsv)
+        hue = hsv[0]; sat = hsv[1]; value = hsv[2]
+        custom = false
+        editorOpen = true
+    }
+    val profiles = listOf(
+        dev.latch.browser.data.BrowserProfile("default", Prefs.profileName("default"), Prefs.profileColor("default") ?: 0L)
+    ) + Prefs.profiles
     FullScreen("Profiles", onBack) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
@@ -719,11 +739,11 @@ fun ProfilesScreen(onBack: () -> Unit) {
                     color = cs.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         ProfileAvatar(Prefs.profileName(profile.id), Prefs.profileColor(profile.id) ?: 0L, 46.dp)
                         Spacer(Modifier.width(14.dp))
                         Text(
-                            profile.name,
+                            Prefs.profileName(profile.id),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
@@ -732,9 +752,23 @@ fun ProfilesScreen(onBack: () -> Unit) {
                         if (profile.id == Prefs.activeProfileId) {
                             MIcon(Sym.Check, "Current profile", tint = cs.primary)
                         }
-                        if (profile.id != "default") {
-                            IconButton(onClick = { toDelete = profile }) {
-                                MIcon(Sym.Delete, "Delete ${profile.name}", Modifier.size(20.dp), tint = cs.error)
+                        Box {
+                            IconButton(onClick = { menuFor = profile.id }) {
+                                MIcon(Sym.Edit, "Edit ${Prefs.profileName(profile.id)}", Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                            }
+                            DropdownMenu(expanded = menuFor == profile.id, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit name & colour") },
+                                    leadingIcon = { MIcon(Sym.Edit, null) },
+                                    onClick = { menuFor = null; openEditor(profile) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete") },
+                                    leadingIcon = { MIcon(Sym.Delete, null, tint = cs.error) },
+                                    // The built-in profile stays, and deleting needs another profile to fall back to.
+                                    enabled = profile.id != "default" && profiles.size > 1,
+                                    onClick = { menuFor = null; toDelete = profile },
+                                )
                             }
                         }
                     }
@@ -743,14 +777,7 @@ fun ProfilesScreen(onBack: () -> Unit) {
             item {
                 val full = Prefs.profiles.size >= 4
                 Surface(
-                    onClick = {
-                        if (!full) {
-                            name = ""; color = 0L
-                            hue = 340f; sat = 0.6f; value = 0.85f
-                            custom = false
-                            createDialog = true
-                        }
-                    },
+                    onClick = { if (!full) openEditor(null) },
                     enabled = !full,
                     shape = RoundedCornerShape(latchCorner(24.dp)),
                     color = cs.surfaceContainer,
@@ -769,54 +796,59 @@ fun ProfilesScreen(onBack: () -> Unit) {
         }
     }
 
-    if (createDialog) AlertDialog(
-        onDismissRequest = { createDialog = false },
-        title = { Text("Create profile") },
-        text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text("Profiles keep tabs, sign-ins, site data and history separate.", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(name, { name = it.take(24) }, label = { Text("Profile name") }, singleLine = true)
-                Spacer(Modifier.height(14.dp))
-                Text("Icon colour", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeAccents.take(4).forEach { c ->
-                        ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, color) { color = it; custom = false }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeAccents.drop(4).forEach { c ->
-                        ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, color) { color = it; custom = false }
-                    }
-                    ProfileCustomSwatch(custom) { custom = true; setHsv() }
-                }
-                if (custom) {
+    if (editorOpen) {
+        val create = editing == null
+        AlertDialog(
+            onDismissRequest = { editorOpen = false },
+            title = { Text(if (create) "Create profile" else "Edit profile") },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text("Profiles keep tabs, sign-ins, site data and history separate.", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ProfileAvatar(name, color, 28.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Custom colour", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it.take(24) }, label = { Text("Profile name") }, singleLine = true)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Icon colour", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeAccents.take(4).forEach { c ->
+                            ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, color) { color = it; custom = false }
+                        }
                     }
-                    Text("Hue · ${Math.round(hue)}°", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = hue, onValueChange = { hue = it; setHsv() }, valueRange = 0f..360f)
-                    Text("Saturation · ${Math.round(sat * 100)}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = sat, onValueChange = { sat = it; setHsv() }, valueRange = 0f..1f)
-                    Text("Brightness · ${Math.round(value * 100)}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = value, onValueChange = { value = it; setHsv() }, valueRange = 0.2f..1f)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeAccents.drop(4).forEach { c ->
+                            ProfileSwatch(c.toArgb().toLong() and 0xFFFFFFFFL, color) { color = it; custom = false }
+                        }
+                        ProfileCustomSwatch(custom) { custom = true; setHsv() }
+                    }
+                    if (custom) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProfileAvatar(name, color, 28.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Custom colour", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Hue · ${Math.round(hue)}°", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = hue, onValueChange = { hue = it; setHsv() }, valueRange = 0f..360f)
+                        Text("Saturation · ${Math.round(sat * 100)}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = sat, onValueChange = { sat = it; setHsv() }, valueRange = 0f..1f)
+                        Text("Brightness · ${Math.round(value * 100)}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = value, onValueChange = { value = it; setHsv() }, valueRange = 0.2f..1f)
+                    }
+                    if (create) Text("${Prefs.profiles.size + 1} of 5 profiles", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
-                Text("${Prefs.profiles.size + 1} of 5 profiles", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                Prefs.createProfile(name, color)?.let { Browser.switchProfile(it.id) }
-                createDialog = false
-            }, enabled = name.isNotBlank() && Prefs.profiles.size < 4) { Text("Create") }
-        },
-        dismissButton = { TextButton({ createDialog = false }) { Text("Cancel") } },
-    )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = editing
+                    if (target == null) Prefs.createProfile(name, color)?.let { Browser.switchProfile(it.id) }
+                    else Prefs.updateProfile(target.id, name, color)
+                    editorOpen = false
+                }, enabled = name.isNotBlank() && (editing != null || Prefs.profiles.size < 4)) { Text(if (create) "Create" else "Save") }
+            },
+            dismissButton = { TextButton({ editorOpen = false }) { Text("Cancel") } },
+        )
+    }
 
     toDelete?.let { p ->
         AlertDialog(

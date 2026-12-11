@@ -313,7 +313,9 @@ fun LatchRoot(activity: MainActivity) {
 
     androidx.compose.material3.Surface(color = cs.surface, contentColor = cs.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
+        // The page (and the bar above the keyboard) must end where the keyboard starts, or Gecko scrolls the
+        // focused textbox to the bottom of its full-height view — behind the keyboard.
+        Column(Modifier.fillMaxSize().imePadding()) {
             if (!Browser.fullscreen && !MainActivity.inPip) Box(Modifier.fillMaxWidth().background(statusColor).windowInsetsTopHeight(WindowInsets.statusBars))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val epoch = Browser.viewEpoch

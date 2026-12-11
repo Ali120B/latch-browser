@@ -190,15 +190,28 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                 } else {
                     val start = list.indexOfFirst { it.id == Browser.currentId }.coerceAtLeast(0)
                     val pager = rememberPagerState(initialPage = start) { list.size }
-                    // The list can shrink under the pager (a swipe-to-close, Clear, Undo). Keep the focused card
-                    // under the pager's page and slide to it in about 200 ms, so focus and card never disagree.
+                    // The list can shrink under the pager (a swipe-to-close, Clear, Undo). With "Keep switcher
+                    // position" on, stay on the card the user is looking at; otherwise (or when the current tab
+                    // itself changed) slide to the current tab.
                     val ids = list.map { it.id }
+                    var lastCurrent by remember { mutableStateOf(Browser.currentId) }
+                    var previousIds by remember { mutableStateOf(ids) }
                     LaunchedEffect(ids, Browser.currentId) {
-                        if (ids.isEmpty()) return@LaunchedEffect
+                        if (ids.isEmpty()) { previousIds = ids; return@LaunchedEffect }
                         val target = ids.indexOf(Browser.currentId).coerceAtLeast(0)
-                        if (pager.currentPage != target) {
-                            pager.animateScrollToPage(target, animationSpec = tween(200, easing = FastOutSlowInEasing))
+                        val currentChanged = Browser.currentId != lastCurrent
+                        lastCurrent = Browser.currentId
+                        if (currentChanged || !Prefs.keepSwitcherPosition) {
+                            if (pager.currentPage != target) {
+                                pager.animateScrollToPage(target, animationSpec = tween(200, easing = FastOutSlowInEasing))
+                            }
+                        } else {
+                            val shown = previousIds.getOrNull(pager.currentPage)
+                            val keep = shown?.let { ids.indexOf(it) } ?: -1
+                            val wanted = if (keep >= 0) keep else pager.currentPage.coerceIn(0, ids.lastIndex)
+                            if (pager.currentPage != wanted) pager.scrollToPage(wanted)
                         }
+                        previousIds = ids
                     }
                     HorizontalPager(
                         state = pager,
