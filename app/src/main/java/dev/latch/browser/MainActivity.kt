@@ -331,7 +331,11 @@ class MainActivity : ComponentActivity(), Host {
             "dev.latch.browser.NEW_TAB" -> pendingSearch = ""
             "dev.latch.browser.NEW_PRIVATE" -> pendingSearch = "\u0000private"
         }
-        if (i.action in SEARCH_ACTIONS) searchRequests++
+        if (i.action in SEARCH_ACTIONS) {
+            // A voice request that never reached the sheet mustn't make the next ordinary search start listening.
+            if (i.action != ACTION_WIDGET_VOICE) pendingVoice = false
+            searchRequests++
+        }
     }
 
     override fun onPause() {
