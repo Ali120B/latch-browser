@@ -113,6 +113,10 @@ fun LatchRoot(activity: MainActivity) {
     // Modifier.settledImePadding); for Latch's own fields the page behind them must not resize at all.
     val pageKeyboard = ime && sheet == null && screen == Screen.None && !switcher && !finding &&
         !Browser.fullscreen && !MainActivity.inPip
+    // Read by the GeckoView insets listener (Components.installHalvedSettledKeyboardHeight) on the UI
+    // thread, outside composition: mirrors pageKeyboard so halving only applies to webpage keyboards.
+    val kbActiveState = remember { mutableStateOf(false) }
+    SideEffect { kbActiveState.value = pageKeyboard }
     val snackHost = remember { SnackbarHostState() }
     if (sheet != null) lastSheet = sheet
 
@@ -355,6 +359,7 @@ fun LatchRoot(activity: MainActivity) {
                 AndroidView(
                     factory = { ctx ->
                         PullGeckoView(ctx).also {
+                            it.installHalvedSettledKeyboardHeight(imeSource, imeTarget) { kbActiveState.value }
                             it.coverUntilFirstPaint(coverColor)
                             it.onPull = { d -> pull = d }
                             it.onRelease = { d ->

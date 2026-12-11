@@ -59,6 +59,7 @@ import dev.latch.browser.data.Prefs
 import dev.latch.browser.ui.LatchTheme
 import dev.latch.browser.ui.MIcon
 import dev.latch.browser.ui.Sym
+import dev.latch.browser.ui.installHalvedSettledKeyboardHeight
 import dev.latch.browser.ui.settledImePadding
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -302,7 +303,10 @@ class PwaActivity : ComponentActivity() {
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 AndroidView(
-                    factory = { GeckoView(it).apply { setSession(session) } },
+                    factory = { GeckoView(it).apply {
+                        setSession(session)
+                        installHalvedSettledKeyboardHeight(imeSource, imeTarget) { true }
+                    } },
                     modifier = Modifier.weight(1f).fillMaxWidth().settledImePadding(imeSource, imeTarget, ime, density),
                 )
             }

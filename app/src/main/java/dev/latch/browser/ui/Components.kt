@@ -76,8 +76,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.sp
+import android.graphics.Insets
+import android.os.Build
+import android.view.View
+import androidx.core.view.OnApplyWindowInsetsListener
+import androidx.core.view.WindowInsetsCompat
 import dev.latch.browser.net.Net
 import kotlinx.coroutines.launch
+import org.mozilla.geckoview.GeckoView
 import kotlin.math.roundToInt
 
 data class Snack(val message: String, val action: String?, val onAction: (() -> Unit)?, val id: Long = System.nanoTime())
@@ -193,10 +199,9 @@ internal fun settledImeBottomPx(source: WindowInsets, target: WindowInsets, dens
  * layout viewport when typing resumes. Only apply this when the webpage owns the keyboard; Latch's
  * own text fields (search sheet, find bar, settings) must not resize the page behind them.
  *
- * Only half the inset is applied to the surface: GeckoView additionally offsets its visual viewport
- * by the keyboard height it receives itself, so ending the surface exactly at the keyboard top
- * leaves roughly a keyboard-height of filler under a revealed field. Half lands the field about
- * halfway between the visual-viewport bottom and the keyboard.
+ * The filler space under a revealed field is halved separately, by halving the keyboard height
+ * GeckoView itself works with once settled (see installHalvedSettledKeyboardHeight): the surface
+ * must still end at the keyboard top, or the field ends up under the keyboard again.
  */
 internal fun Modifier.settledImePadding(
     source: WindowInsets,
@@ -206,7 +211,7 @@ internal fun Modifier.settledImePadding(
 ): Modifier {
     if (!active) return this
     return layout { measurable, constraints ->
-        val bottom = settledImeBottomPx(source, target, density) / 2
+        val bottom = settledImeBottomPx(source, target, density)
         val contentHeight = (constraints.maxHeight - bottom).coerceAtLeast(0)
         val placeable = measurable.measure(
             constraints.copy(
@@ -217,6 +222,65 @@ internal fun Modifier.settledImePadding(
         val height = if (constraints.hasFixedHeight) constraints.maxHeight else placeable.height + bottom
         layout(constraints.maxWidth, height) { placeable.place(0, 0) }
     }
+}
+
+private val UnitDensity = Density(1f, 1f)
+
+/**
+ * Halves the keyboard height GeckoView works with once a webpage-owned keyboard has settled.
+ * GeckoView positions a revealed field at its visual-viewport bottom, which sits its own
+ * keyboard-height below the surface bottom; with the surface already ending at the keyboard top
+ * (see settledImePadding) that leaves roughly a keyboard-height of filler under the field.
+ * Halving the inset GeckoView receives once settled halves that filler, without moving the surface.
+ *
+ * GeckoView forwards window insets to its internal keyboard listener by iterating its listener map,
+ * keyed by string hash bucket: "half-ime" hashes to an earlier bucket than GeckoView's own
+ * "KEYBOARD_WINDOW_INSETS_LISTENER" key at map capacity 16, so this listener runs first and the
+ * modified insets are what the internal listener receives. If that ordering ever flips, GeckoView
+ * simply receives the original insets — the unhalved 2.7.2 behaviour, nothing breaks. Children
+ * (Compose) are dispatched the original insets before any map listener runs, so they are unaffected.
+ * While the IME animation runs the original insets pass through; a posted re-dispatch after the
+ * animation ends picks up the settled state (source == target) and applies the halving then.
+ */
+internal fun GeckoView.installHalvedSettledKeyboardHeight(
+    source: WindowInsets,
+    target: WindowInsets,
+    active: () -> Boolean,
+) {
+    addWindowInsetsListener("half-ime", object : OnApplyWindowInsetsListener {
+        private var repostPending = false
+
+        override fun onApplyWindowInsets(view: View, insets: WindowInsetsCompat): WindowInsetsCompat {
+            if (!active()) return insets
+            val imeBottom = if (Build.VERSION.SDK_INT >= 30) {
+                insets.toWindowInsets()?.getInsets(android.view.WindowInsets.Type.ime())?.bottom ?: 0
+            } else {
+                insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            }
+            if (imeBottom <= 0) { repostPending = false; return insets }
+            val settledBottom = target.getBottom(UnitDensity)
+            val isSettled = settledBottom > 0 && source.getBottom(UnitDensity) == settledBottom
+            if (!isSettled) {
+                if (!repostPending) {
+                    repostPending = true
+                    view.post { repostPending = false; view.requestApplyInsets() }
+                }
+                return insets
+            }
+            repostPending = false
+            if (Build.VERSION.SDK_INT < 30) return insets
+            val platform = insets.toWindowInsets() ?: return insets
+            val ime = platform.getInsets(android.view.WindowInsets.Type.ime())
+            if (ime.bottom <= 0) return insets
+            val modified = android.view.WindowInsets.Builder(platform)
+                .setInsets(
+                    android.view.WindowInsets.Type.ime(),
+                    Insets.of(ime.left, ime.top, ime.bottom / 2, ime.right),
+                )
+                .build()
+            return WindowInsetsCompat.toWindowInsetsCompat(modified)
+        }
+    })
 }
 
 /** Favicon in a tinted container; falls back to the site's first letter. */
