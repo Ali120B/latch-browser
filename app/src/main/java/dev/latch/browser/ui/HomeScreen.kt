@@ -94,12 +94,43 @@ private val shapes = listOf(
     MaterialShapes.Pentagon, MaterialShapes.Gem, MaterialShapes.Flower, MaterialShapes.SoftBurst,
 )
 
+/**
+ * The date, greeting and clock. Kept apart from [HomeScreen] so the 15-second tick redraws only these lines,
+ * not the pins, feeds and cards below them as well.
+ */
 @Composable
-fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
+private fun HomeHeader() {
     val cs = MaterialTheme.colorScheme
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(15_000) } }
     val greeting = when (now.hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; in 18..22 -> "Good evening"; else -> "Good night" }
+    val h24 = use24h()
+    val clock = remember(now, h24) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            if (h24) append(now.format(DateTimeFormatter.ofPattern("HH:mm")))
+            else {
+                append(now.format(DateTimeFormatter.ofPattern("h:mm")))
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold))
+                append(" " + now.format(DateTimeFormatter.ofPattern("a", java.util.Locale.getDefault())))
+                pop()
+            }
+        }
+    }
+    Spacer(Modifier.height(28.dp))
+    Text(
+        now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleMedium,
+        color = cs.primary,
+    )
+    Text(greeting, style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 4.dp))
+    Text(
+        clock, style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 92.sp),
+        fontWeight = FontWeight.Black, color = cs.onSurface.copy(alpha = 0.92f),
+    )
+}
+
+@Composable
+fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
 
     Column(
         Modifier
@@ -110,28 +141,7 @@ fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp)
     ) {
-        Spacer(Modifier.height(28.dp))
-        Text(
-            now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleMedium,
-            color = cs.primary,
-        )
-        Text(greeting, style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 4.dp))
-        val h24 = use24h()
-        val clock = remember(now, h24) {
-            androidx.compose.ui.text.buildAnnotatedString {
-                if (h24) append(now.format(DateTimeFormatter.ofPattern("HH:mm")))
-                else {
-                    append(now.format(DateTimeFormatter.ofPattern("h:mm")))
-                    pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold))
-                    append(" " + now.format(DateTimeFormatter.ofPattern("a", java.util.Locale.getDefault())))
-                    pop()
-                }
-            }
-        }
-        Text(
-            clock, style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 92.sp),
-            fontWeight = FontWeight.Black, color = cs.onSurface.copy(alpha = 0.92f),
-        )
+        HomeHeader()
         Spacer(Modifier.height(16.dp))
 
         // Search pill

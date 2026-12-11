@@ -112,8 +112,10 @@ fun SearchSheetContent(
     }
     LaunchedEffect(q, Prefs.activeProfileId) {
         if (q.isEmpty()) { remote = emptyList(); local = emptyList(); return@LaunchedEffect }
+        // Coalesce fast typing into one history query instead of one per keystroke.
+        delay(70)
         local = withContext(Dispatchers.IO) { runCatching { HistoryStore.search(q, 4) }.getOrDefault(emptyList()) }
-        if (Prefs.suggestions && !private) { delay(140); remote = Net.suggestions(q) }
+        if (Prefs.suggestions && !private) { delay(70); remote = Net.suggestions(q) }
         else remote = emptyList()
     }
 

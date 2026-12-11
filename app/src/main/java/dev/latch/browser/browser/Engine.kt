@@ -79,6 +79,9 @@ object Engine {
             .allowInsecureConnections(if (Prefs.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
         if (doh != null) builder.trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_FIRST).trustedRecursiveResolverUri(doh)
         runtime = GeckoRuntime.create(ctx.applicationContext, builder.build())
+        // Start a content process now, in parallel with the first screen. GeckoView keeps it for the first
+        // page, so tapping a pin, a search result or a restored tab doesn't wait for a process to be forked.
+        runCatching { runtime.warmUp() }
         // Latch's password manager: GeckoView fills sign-in, address and payment forms from the encrypted vault.
         // The vault is decrypted on its own thread; nothing waits for it until a form actually asks.
         dev.latch.browser.data.Vault.init(ctx)
@@ -385,7 +388,7 @@ object Engine {
         set("dom.viewTransitions.cross-document.enabled", x)
         set("dom.webmidi.enabled", x)
 
-        val print = "${org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID}|${dev.latch.browser.BuildConfig.VERSION_CODE}|${list.hashCode()}|${list.size}"
+        val print = "${org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID}|${list.hashCode()}|${list.size}"
         if (!force && print == Prefs.geckoPrefsApplied) return
         prefsWanted = print
 

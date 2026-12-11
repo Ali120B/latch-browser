@@ -48,8 +48,8 @@ android {
         applicationId = "dev.latch.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 46
-        versionName = "2.6.0"
+        versionCode = 47
+        versionName = "2.7.0"
         buildConfigField("String", "UPDATE_REPO", "\"Ali120B/latch-browser\"")
         // SHA-256 of the release signing certificate (CN=Latch Fork). The updater refuses any APK signed
         // by a different key, even if the download URL came from the right repository.
@@ -117,7 +117,7 @@ android {
 }
 
 dependencies {
-    val gecko = "161.0.20261118180411"
+    val gecko = "162.0.20261204170453"
     "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:$gecko")
     "x64Implementation"("org.mozilla.geckoview:geckoview-x86_64:$gecko")
 

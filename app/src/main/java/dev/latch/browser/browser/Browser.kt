@@ -237,11 +237,14 @@ object Browser {
 
     fun ensureSession(t: Tab): GeckoSession {
         t.session?.let { return it }
+        val want = t.url
+        // Start DNS, TCP and TLS while the session is being created (or its saved state restored), instead of
+        // one after the other. newTab already did this on the way in; Engine.warm de-duplicates the call.
+        if (!t.private && want.isNotBlank()) Engine.warm(want)
         val s = createSession(t)
         s.open(Engine.runtime)
         t.session = s
         t.located = false
-        val want = t.url
         val st = (t.state ?: if (!t.private) parseState(SessionStore.readState(t.id)) else null)?.takeIf { usable(it, want) }
         if (st != null) {
             t.state = st
