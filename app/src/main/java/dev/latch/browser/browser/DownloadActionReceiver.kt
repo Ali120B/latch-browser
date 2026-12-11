@@ -18,6 +18,7 @@ class DownloadActionReceiver : BroadcastReceiver() {
             ACTION_RESUME -> if (id >= 0) Downloads.resume(context, id)
             ACTION_PAUSE_ALL -> Downloads.pauseAll(context)
             ACTION_RESUME_ALL -> Downloads.resumeAll(context)
+            ACTION_CLEAR_FINISHED -> Notifier.clearFinished()
         }
     }
 
@@ -29,6 +30,7 @@ class DownloadActionReceiver : BroadcastReceiver() {
         const val ACTION_RESUME = "dev.latch.browser.DOWNLOAD_RESUME"
         const val ACTION_PAUSE_ALL = "dev.latch.browser.DOWNLOAD_PAUSE_ALL"
         const val ACTION_RESUME_ALL = "dev.latch.browser.DOWNLOAD_RESUME_ALL"
+        const val ACTION_CLEAR_FINISHED = "dev.latch.browser.DOWNLOAD_CLEAR_FINISHED"
         private const val EXTRA_ID = "id"
         private const val EXTRA_SOURCE = "source"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -46,6 +48,8 @@ class DownloadActionReceiver : BroadcastReceiver() {
         fun pauseAllPending(ctx: Context): PendingIntent = allPending(ctx, ACTION_PAUSE_ALL, 2)
 
         fun resumeAllPending(ctx: Context): PendingIntent = allPending(ctx, ACTION_RESUME_ALL, 3)
+
+        fun clearFinishedPending(ctx: Context): PendingIntent = allPending(ctx, ACTION_CLEAR_FINISHED, 4)
 
         private fun allPending(ctx: Context, action: String, code: Int): PendingIntent =
             PendingIntent.getBroadcast(ctx, code, Intent(ctx, DownloadActionReceiver::class.java).setAction(action), FLAGS)

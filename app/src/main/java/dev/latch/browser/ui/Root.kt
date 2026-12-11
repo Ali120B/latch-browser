@@ -109,7 +109,8 @@ fun LatchRoot(activity: MainActivity) {
 
     // Intents asking for the search sheet (launcher shortcut, assist, widget, …). Whatever was on top
     // (the tab switcher, a settings screen, find) must go, so the page the query opens is actually shown.
-    LaunchedEffect(MainActivity.pendingSearch) {
+    // The counter makes a repeated request act even when its prefill is the same as the last one.
+    LaunchedEffect(MainActivity.pendingSearch, MainActivity.searchRequests) {
         MainActivity.pendingSearch?.let {
             switcher = false; screen = Screen.None; settingsChild = false; finding = false
             sheet = if (it == "\u0000private") Sheet.Search(private = true) else Sheet.Search(it)

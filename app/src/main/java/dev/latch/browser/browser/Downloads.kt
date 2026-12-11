@@ -700,6 +700,10 @@ object Downloads {
 object Notifier : WebNotificationDelegate {
     private const val DL = "downloads"
     private const val WEB = "web"
+    /** One notification for the downloads that just finished, instead of one per file. */
+    private const val FINISHED_ID = 90_002
+    private const val FINISHED_KEEP = 5
+    private const val FINISHED_FOR = 10 * 60_000L
     private val web = HashMap<String, Pair<Int, WebNotification>>()
     private var nextWebId = 50_000
     private lateinit var ctx: Context
@@ -764,26 +768,81 @@ object Notifier : WebNotificationDelegate {
 
     fun done(c: Context, id: Long, item: Downloads.Item) {
         ensureChannels(c); if (!allowed()) return
-        val pi = PendingIntent.getActivity(ctx, id.toInt(), Downloads.openIntent(item), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(ctx, DL).setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(item.name)
-            .setContentText("${Downloads.formatBytes(ctx, item.size)} · Download complete")
-            .setContentIntent(pi).addAction(0, "Open", pi)
-            .setAutoCancel(true).build()
-        nm().notify(Downloads.notificationId(id), n)
+        // The fallback progress notification (posted when the service couldn't run) is replaced by the summary.
+        nm().cancel(Downloads.notificationId(id))
+        recordFinished(c, Finished(item.name, "${Downloads.formatBytes(c, item.size)} · Download complete", failed = false, item = item))
     }
 
     fun failed(c: Context, task: Downloads.Task) {
         ensureChannels(c); if (!allowed()) return
-        val b = NotificationCompat.Builder(ctx, DL).setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(task.name)
-            .setContentText("Download failed · ${task.error ?: "Something went wrong"}")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Download failed: ${task.error ?: "Something went wrong"}"))
-            .setContentIntent(downloadsIntent(task.id))
-            .setAutoCancel(true)
-        if (task.canRetry) b.addAction(0, "Retry", DownloadActionReceiver.retryPending(ctx, task.id, task.source))
-        nm().notify(Downloads.notificationId(task.id), b.build())
+        nm().cancel(Downloads.notificationId(task.id))
+        recordFinished(
+            c,
+            Finished(task.name, "Failed · ${task.error ?: "Something went wrong"}", failed = true, task = task),
+        )
     }
+
+    private class Finished(
+        val name: String,
+        val text: String,
+        val failed: Boolean,
+        val item: Downloads.Item? = null,
+        val task: Downloads.Task? = null,
+        val at: Long = System.currentTimeMillis(),
+    )
+
+    /** Completions and failures share one notification, so several downloads don't stack in the shade. */
+    private val finished = mutableListOf<Finished>()
+
+    private fun recordFinished(c: Context, f: Finished) {
+        val now = System.currentTimeMillis()
+        // A download is reported once; drop older copies and anything from a previous session of use.
+        finished.removeAll { (it.name == f.name && it.failed == f.failed) || now - it.at > FINISHED_FOR }
+        finished.add(0, f)
+        while (finished.size > FINISHED_KEEP) finished.removeAt(finished.lastIndex)
+        showFinished(c)
+    }
+
+    private fun showFinished(c: Context) {
+        if (finished.isEmpty()) return
+        val complete = finished.count { !it.failed }
+        val failed = finished.size - complete
+        val one = finished.size == 1
+        val title = when {
+            one -> finished[0].name
+            failed == 0 -> "$complete downloads complete"
+            complete == 0 -> "$failed downloads failed"
+            else -> "Downloads finished"
+        }
+        val text = when {
+            one -> finished[0].text
+            failed == 0 -> "$complete downloads complete"
+            complete == 0 -> "$failed downloads failed"
+            else -> "$complete complete · $failed failed"
+        }
+        val b = NotificationCompat.Builder(c, DL)
+            .setSmallIcon(if (failed > 0) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setDeleteIntent(DownloadActionReceiver.clearFinishedPending(c))
+        val item = finished.firstOrNull { !it.failed }?.item
+        if (one && item != null) {
+            val open = PendingIntent.getActivity(c, item.id.toInt(), Downloads.openIntent(item), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.setContentIntent(open).addAction(0, "Open", open)
+        } else {
+            b.setContentIntent(downloadsIntent(FINISHED_ID))
+            val retry = finished.firstOrNull { it.failed }?.task?.takeIf { it.canRetry }
+            if (retry != null) b.addAction(0, "Retry", DownloadActionReceiver.retryPending(c, retry.id, retry.source))
+            b.setStyle(NotificationCompat.InboxStyle().apply {
+                finished.forEach { addLine(if (it.failed) "Failed · ${it.name}" else it.name) }
+            })
+        }
+        nm().notify(FINISHED_ID, b.build())
+    }
+
+    fun clearFinished() { finished.clear() }
 
     fun cancel(c: Context, id: Long) { ensureChannels(c); nm().cancel(Downloads.notificationId(id)) }
 

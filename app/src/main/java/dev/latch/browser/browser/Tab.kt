@@ -82,6 +82,9 @@ class Tab(
     /** Opened by a page (a link with target=_blank, window.open), not by the user. */
     var openedByPage = false
 
+    /** When this page handed a link to another app; it is closed when Latch comes back to the foreground. */
+    var externalHandoffAt = 0L
+
     /** The address whose load just failed (its error page is showing), and when Latch last retried one by itself. */
     var failedUri: String? = null
     var failedAt = 0L

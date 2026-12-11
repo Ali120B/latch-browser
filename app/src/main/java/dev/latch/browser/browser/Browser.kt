@@ -661,6 +661,8 @@ object Browser {
 
     fun onForeground() {
         if (!initialized) return
+        // A page that sent a link to another app is done: close it before it can run again and re-open that app.
+        tabs.filter { it.externalHandoffAt > 0 }.forEach { close(it, undoable = false) }
         foreground = true
         main.removeCallbacks(backgroundSleeper)
         // The page in front lost its process while Latch was away: bring it back now.
@@ -839,14 +841,14 @@ object Browser {
                 }
                 val scheme = request.uri.substringBefore(':').lowercase()
                 if (scheme in internalSchemes) return GeckoResult.allow()
-                val opened = host?.openExternal(request.uri) == true
-                if (!opened && scheme == "intent") {
-                    val fb = runCatching { Intent.parseUri(request.uri, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url") }.getOrNull()
-                    if (fb != null) main.post { session.loadUri(fb) } else closeIfEmpty(t)
-                } else {
-                    if (!opened) host?.snack("No app can open this link")
-                    closeIfEmpty(t)
-                }
+                // A page can request an external app again while Latch is in the background. Don't queue a
+                // dialog for it: the page is about to be closed when the user returns (see [onForeground]).
+                if (!foreground) return GeckoResult.deny()
+                push(Req.Confirm(
+                    "Open in another app?",
+                    "This link will open in another app. Latch closes the page when you come back, so it can't open the app again.",
+                    "Open",
+                ) { handOff(t, request.uri) })
                 return GeckoResult.deny()
             }
 
@@ -1069,6 +1071,20 @@ object Browser {
     private fun closeIfEmpty(t: Tab) {
         main.post {
             if (t in tabs && !t.located && !t.canBack) close(t, undoable = false)
+        }
+    }
+
+    /** Hands [uri] to another app after the user confirmed it, and marks [t] to be closed on return. */
+    private fun handOff(t: Tab, uri: String) {
+        val opened = host?.openExternal(uri) == true
+        if (opened) {
+            closeIfEmpty(t)
+            t.externalHandoffAt = System.currentTimeMillis()
+        } else if (uri.startsWith("intent:")) {
+            val fb = runCatching { Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url") }.getOrNull()
+            if (fb != null) main.post { t.session?.loadUri(fb) } else host?.snack("No app can open this link")
+        } else {
+            host?.snack("No app can open this link")
         }
     }
 

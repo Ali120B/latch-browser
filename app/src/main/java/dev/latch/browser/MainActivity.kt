@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -50,6 +51,8 @@ class MainActivity : ComponentActivity(), Host {
         var snack by mutableStateOf<Snack?>(null)
         /** Text to pre-fill into a freshly opened search sheet (from share / process text). */
         var pendingSearch by mutableStateOf<String?>(null)
+        /** Bumped on every search intent, so a request is handled even when [pendingSearch] has the same value. */
+        var searchRequests by mutableIntStateOf(0)
         /** Open the search sheet and start voice input once it is up (search widget mic). */
         var pendingVoice by mutableStateOf(false)
         var inPip by mutableStateOf(false)
@@ -66,8 +69,26 @@ class MainActivity : ComponentActivity(), Host {
         /** True on the first activity of a fresh process: the one launch where "When Latch starts" applies. */
         var coldStart = false
         private var activityCreated = false
+        private const val STATE_INTENT_ACTION = "latch.intent.action"
+        private const val STATE_INTENT_DATA = "latch.intent.data"
 
         private val LINK_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH, Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT)
+
+        /**
+         * Intents that ask for a screen or sheet rather than opening a page. If Android recreates the activity
+         * from its saved state after the process was killed, the new intent was not handled yet, so these are
+         * still acted on; a re-created [Intent.ACTION_VIEW] is skipped to avoid opening the same link twice.
+         */
+        private val REPLAY_ACTIONS = setOf(
+            ACTION_WIDGET_SEARCH, ACTION_WIDGET_VOICE, ACTION_WIDGET_PRIVATE, ACTION_OPEN_DOWNLOADS,
+            Intent.ACTION_ASSIST, dev.latch.browser.update.Updater.ACTION_SHOW,
+            "dev.latch.browser.NEW_TAB", "dev.latch.browser.NEW_PRIVATE",
+        )
+
+        private val SEARCH_ACTIONS = setOf(
+            ACTION_WIDGET_SEARCH, ACTION_WIDGET_VOICE, ACTION_WIDGET_PRIVATE,
+            Intent.ACTION_ASSIST, "dev.latch.browser.NEW_TAB", "dev.latch.browser.NEW_PRIVATE",
+        )
     }
 
     /** A system sheet we opened ourselves (file picker, camera, voice) is up: coming back from it doesn't re-lock. */
@@ -189,7 +210,12 @@ class MainActivity : ComponentActivity(), Host {
         // Opened with a link: don't flash the search sheet (which also offers the clipboard) while fire mode
         // finishes clearing and the link's tab is created.
         launchedWithLink = savedInstanceState == null && intent?.action in LINK_ACTIONS
-        if (savedInstanceState == null) Fire.whenReady { handleIntent(intent) }
+        // Recreated after Android killed the process: the intent may be a fresh link or a search action that was
+        // never handled. Only skip the original intent that this saved state already dealt with.
+        val handledBefore = savedInstanceState != null &&
+            savedInstanceState.getString(STATE_INTENT_ACTION) == intent?.action &&
+            savedInstanceState.getString(STATE_INTENT_DATA) == intent?.dataString
+        if (!handledBefore || intent?.action in REPLAY_ACTIONS) Fire.whenReady { handleIntent(intent) }
         Perf.mark("browser")
         if (Perf.on) window.decorView.post { Perf.mark("firstFrame") }
         setContent {
@@ -280,6 +306,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         Fire.whenReady { handleIntent(intent) }
     }
 
@@ -304,11 +331,19 @@ class MainActivity : ComponentActivity(), Host {
             "dev.latch.browser.NEW_TAB" -> pendingSearch = ""
             "dev.latch.browser.NEW_PRIVATE" -> pendingSearch = "\u0000private"
         }
+        if (i.action in SEARCH_ACTIONS) searchRequests++
     }
 
     override fun onPause() {
         super.onPause()
         Browser.saveNow()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Remember which intent was already handled, so a re-created activity only replays a fresh one.
+        outState.putString(STATE_INTENT_ACTION, intent?.action)
+        outState.putString(STATE_INTENT_DATA, intent?.dataString)
     }
 
     /** Whether Latch currently handles web links. Refreshed every time the app comes back to the foreground. */
