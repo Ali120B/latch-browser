@@ -12,13 +12,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class UpdaterTest {
     private val releases = "https://github.com/Ali120B/latch-browser/releases"
-    private val page = "$releases/tag/2.9.0"
+    private val page = "$releases/tag/2.9.1"
 
     @Test fun apiDnsFailureUsesTheTaggedApkForEachDevice() {
         val builds = listOf(
-            arrayOf("arm64-v8a", "armeabi-v7a") to "latch-2.9.0-arm64.apk",
-            arrayOf("armeabi-v7a") to "latch-2.9.0-armeabi-v7a.apk",
-            arrayOf("x86_64", "arm64-v8a") to "latch-2.9.0-x86_64.apk",
+            arrayOf("arm64-v8a", "armeabi-v7a") to "latch-2.9.1-arm64.apk",
+            arrayOf("armeabi-v7a") to "latch-2.9.1-armeabi-v7a.apk",
+            arrayOf("x86_64", "arm64-v8a") to "latch-2.9.1-x86_64.apk",
         )
         for ((abis, name) in builds) {
             val release = Updater.fetchLatest(
@@ -26,9 +26,9 @@ class UpdaterTest {
                 web = { Updater.releaseFromRedirect(page, abis) },
             )
             assertEquals(page, release.page)
-            assertEquals("$releases/download/2.9.0/$name", release.apkUrl)
+            assertEquals("$releases/download/2.9.1/$name", release.apkUrl)
             assertTrue(Updater.isNewer(release.version, release.versionCode, "2.8.0", 52))
-            assertFalse(Updater.isNewer(release.version, release.versionCode, "2.9.0", 53))
+            assertFalse(Updater.isNewer(release.version, release.versionCode, "2.9.1", 54))
         }
     }
 

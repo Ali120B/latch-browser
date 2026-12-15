@@ -7,6 +7,7 @@ import dev.latch.browser.browser.Search
 import dev.latch.browser.browser.Summarizer
 import dev.latch.browser.data.Prefs
 import dev.latch.browser.data.Vault
+import dev.latch.browser.ui.opensSearchOnLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -62,6 +63,21 @@ class LogicTest {
         assertTrue(s.words > 100)
         assertTrue(s.keywords.isNotEmpty())
         assertTrue(Summarizer.summarize("").bullets.isEmpty())
+    }
+
+    @Test fun launchOnlySearchesWhenTheKeyboardSwitchAllowsIt() {
+        // "Last tab": Search only for a fresh start with nothing to show.
+        assertTrue(opensSearchOnLaunch(0, autoKeyboard = true, hasHomepage = false, hasTab = false))
+        assertFalse(opensSearchOnLaunch(0, autoKeyboard = true, hasHomepage = false, hasTab = true))
+        assertFalse(opensSearchOnLaunch(0, autoKeyboard = false, hasHomepage = false, hasTab = false))
+        // "New tab": Search is the new tab, but never against the switch.
+        assertTrue(opensSearchOnLaunch(1, autoKeyboard = true, hasHomepage = false, hasTab = true))
+        assertFalse(opensSearchOnLaunch(1, autoKeyboard = false, hasHomepage = false, hasTab = false))
+        // "Homepage": a page is loaded instead; with only Latch's own home there is no page, so Search follows
+        // the switch — this was the launch that raised the keyboard with "Auto-open keyboard" off.
+        assertFalse(opensSearchOnLaunch(2, autoKeyboard = true, hasHomepage = true, hasTab = false))
+        assertTrue(opensSearchOnLaunch(2, autoKeyboard = true, hasHomepage = false, hasTab = false))
+        assertFalse(opensSearchOnLaunch(2, autoKeyboard = false, hasHomepage = false, hasTab = false))
     }
 
     @Test fun passwordCsvRoundTrip() {

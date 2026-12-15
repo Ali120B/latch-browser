@@ -91,6 +91,19 @@ private data class TabSwitch(val direction: Int, val key: Int, val oldThumb: Ima
 /** The outgoing-page snapshot is kept for a future cross-fade; the shipped swipe is the clean slide/fade. */
 private const val SHOW_OLD_PAGE_GHOST = false
 
+/**
+ * Whether a fresh process opens Search by itself (Settings › Sites › "When Latch starts").
+ * "Auto-open keyboard" is the user's word on this: off means the launch never raises the keyboard, so a
+ * startup mode that would need Search leaves the last tab or the home screen instead. "Homepage" only
+ * means Search when no page is set to load (Latch's own or the blank home), and never when the switch is off.
+ */
+fun opensSearchOnLaunch(startupMode: Int, autoKeyboard: Boolean, hasHomepage: Boolean, hasTab: Boolean): Boolean =
+    when (startupMode) {
+        1 -> autoKeyboard
+        2 -> !hasHomepage && autoKeyboard
+        else -> autoKeyboard && !hasTab
+    }
+
 @Composable
 fun LatchRoot(activity: MainActivity) {
     val cs = MaterialTheme.colorScheme
@@ -165,18 +178,13 @@ fun LatchRoot(activity: MainActivity) {
         MainActivity.coldStart = false
         MainActivity.launchedWithLink = false
         if (startupIntent || sheet != null) return@LaunchedEffect
-        when (Prefs.startupMode) {
-            1 -> if (Prefs.autoKeyboard) sheet = Sheet.Search()
-            2 -> {
-                val home = homepageUrl()
-                if (home == null) sheet = Sheet.Search()
-                else {
-                    // Reuse a restored homepage tab: opening a fresh one on every launch would pile them up.
-                    val existing = Browser.tabs.firstOrNull { it.profileId == Prefs.activeProfileId && it.url.trimEnd('/') == home.trimEnd('/') }
-                    if (existing != null) Browser.select(existing) else Browser.newTab(home)
-                }
-            }
-            else -> if (Prefs.autoKeyboard && Browser.current == null) sheet = Sheet.Search()
+        val home = homepageUrl()
+        if (Prefs.startupMode == 2 && home != null) {
+            // Reuse a restored homepage tab: opening a fresh one on every launch would pile them up.
+            val existing = Browser.tabs.firstOrNull { it.profileId == Prefs.activeProfileId && it.url.trimEnd('/') == home.trimEnd('/') }
+            if (existing != null) Browser.select(existing) else Browser.newTab(home)
+        } else if (opensSearchOnLaunch(Prefs.startupMode, Prefs.autoKeyboard, home != null, Browser.current != null)) {
+            sheet = Sheet.Search()
         }
     }
     // A link from another app opened a tab: show it, not whatever sheet or screen was on top.
