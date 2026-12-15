@@ -1,0 +1,43 @@
+name: Version badge
+
+# Keeps the README version badge in sync with release tags, so it never needs a manual bump commit.
+on:
+  push:
+    tags:
+      - '[0-9]*'
+      - 'v[0-9]*'
+
+permissions:
+  contents: write
+
+# A badge commit must never race another badge commit.
+concurrency:
+  group: version-badge
+  cancel-in-progress: false
+
+jobs:
+  update-readme-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Update README version badge
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'; then
+            echo "Tag '$GITHUB_REF_NAME' is not a version tag, skipping."
+            exit 0
+          fi
+          sed -i -E "s|(badge/version-)[0-9][0-9A-Za-z.-]*(-[0-9A-Fa-f]{6})|\1${VERSION}\2|; s|alt=\"Version [^\"]*\"|alt=\"Version ${VERSION}\"|" README.md
+          if git diff --quiet -- README.md; then
+            echo "README badge already at $VERSION."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898280+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "Update version badge to $VERSION [skip ci]"
+          git push origin HEAD:main
