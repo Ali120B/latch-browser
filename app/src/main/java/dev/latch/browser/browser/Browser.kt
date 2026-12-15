@@ -302,7 +302,11 @@ object Browser {
 
     fun switchProfile(id: String) {
         if (id == Prefs.activeProfileId) return
+        val old = Prefs.activeProfileId
         Prefs.activateProfile(id)
+        // Switching away re-locks the profile we left; switching into a locked one is gated by the
+        // profile lock screen in MainActivity, which covers the browser until it is unlocked.
+        Prefs.lockProfile(old)
         select(tabs.filter { !it.private && it.profileId == id }.maxByOrNull { it.lastUsed })
     }
 

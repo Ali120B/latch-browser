@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -688,9 +689,9 @@ fun SettingsScreen(
     if (studio) ThemeStudioDialog { studio = false }
 }
 
-/** Profiles as a page: switch, create, rename/recolour and delete. */
+/** Profiles as a page: switch, create, rename/recolour, lock and delete. */
 @Composable
-fun ProfilesScreen(onBack: () -> Unit) {
+fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
@@ -700,6 +701,13 @@ fun ProfilesScreen(onBack: () -> Unit) {
     var sat by remember { mutableStateOf(0.6f) }
     var value by remember { mutableStateOf(0.85f) }
     var custom by remember { mutableStateOf(false) }
+    // Profile lock (#4) editor state, reset in openEditor.
+    var lockOn by remember { mutableStateOf(false) }
+    var lockMethod by remember { mutableIntStateOf(0) }
+    var lockPinNew by remember { mutableStateOf("") }
+    var lockPinAgain by remember { mutableStateOf("") }
+    var lockCurrentPin by remember { mutableStateOf("") }
+    var lockError by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
     fun setHsv() {
@@ -713,6 +721,9 @@ fun ProfilesScreen(onBack: () -> Unit) {
         android.graphics.Color.colorToHSV((color.takeIf { it != 0L } ?: Color(0xFF8E3F63).toArgb().toLong()).toInt(), hsv)
         hue = hsv[0]; sat = hsv[1]; value = hsv[2]
         custom = false
+        lockOn = profile?.let { Prefs.profileLockEnabled(it.id) } ?: false
+        lockMethod = profile?.let { Prefs.profileLockMethod(it.id) } ?: 0
+        lockPinNew = ""; lockPinAgain = ""; lockCurrentPin = ""; lockError = null
         editorOpen = true
     }
     val profiles = listOf(
@@ -749,6 +760,10 @@ fun ProfilesScreen(onBack: () -> Unit) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (Prefs.profileLockEnabled(profile.id)) {
+                            MIcon(Sym.Lock, "Profile lock on", Modifier.size(18.dp), tint = cs.primary)
+                            Spacer(Modifier.width(8.dp))
+                        }
                         if (profile.id == Prefs.activeProfileId) {
                             MIcon(Sym.Check, "Current profile", tint = cs.primary)
                         }
@@ -758,7 +773,7 @@ fun ProfilesScreen(onBack: () -> Unit) {
                             }
                             DropdownMenu(expanded = menuFor == profile.id, onDismissRequest = { menuFor = null }) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit name & colour") },
+                                    text = { Text("Edit profile") },
                                     leadingIcon = { MIcon(Sym.Edit, null) },
                                     onClick = { menuFor = null; openEditor(profile) },
                                 )
@@ -835,15 +850,118 @@ fun ProfilesScreen(onBack: () -> Unit) {
                         Text("Brightness · ${Math.round(value * 100)}%", style = MaterialTheme.typography.bodySmall)
                         Slider(value = value, onValueChange = { value = it; setHsv() }, valueRange = 0.2f..1f)
                     }
+                    if (!create) {
+                        val wasEnabled = editing?.let { Prefs.profileLockEnabled(it.id) } ?: false
+                        val wasMethod = editing?.let { Prefs.profileLockMethod(it.id) } ?: 0
+                        Spacer(Modifier.height(16.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Lock profile", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Require unlock when switching to this profile, and again after leaving Latch.",
+                                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = lockOn, onCheckedChange = { lockOn = it; lockError = null })
+                        }
+                        if (lockOn) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                Modifier.fillMaxWidth().clickable { lockMethod = 0; lockError = null },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = lockMethod == 0, onClick = { lockMethod = 0; lockError = null })
+                                Column {
+                                    Text("Device lock", style = MaterialTheme.typography.bodyLarge)
+                                    Text("Fingerprint, face or your phone PIN", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { lockMethod = 1; lockError = null },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = lockMethod == 1, onClick = { lockMethod = 1; lockError = null })
+                                Column {
+                                    Text("Profile PIN", style = MaterialTheme.typography.bodyLarge)
+                                    Text("A PIN used only for this profile", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                            }
+                            if (lockMethod == 0) {
+                                if (!activity.canAuthenticate()) {
+                                    Text(
+                                        "Set a fingerprint, face or screen lock on your phone first.",
+                                        style = MaterialTheme.typography.bodySmall, color = cs.error,
+                                    )
+                                } else if (wasEnabled && wasMethod == 1) {
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedTextField(lockCurrentPin, { lockCurrentPin = it; lockError = null }, label = { Text("Current profile PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                                }
+                            } else {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    lockPinNew, { lockPinNew = it; lockError = null },
+                                    label = { Text(if (wasEnabled && wasMethod == 1) "New PIN (leave blank to keep)" else "Profile PIN") },
+                                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(lockPinAgain, { lockPinAgain = it; lockError = null }, label = { Text("Confirm PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "If you forget this PIN and have no phone screen lock, this profile cannot be recovered.",
+                                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                                )
+                            }
+                        } else if (wasEnabled && wasMethod == 1) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(lockCurrentPin, { lockCurrentPin = it; lockError = null }, label = { Text("Enter current PIN to turn off") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                        }
+                        lockError?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error)
+                        }
+                    }
                     if (create) Text("${Prefs.profiles.size + 1} of 5 profiles", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val target = editing
-                    if (target == null) Prefs.createProfile(name, color)?.let { Browser.switchProfile(it.id) }
-                    else Prefs.updateProfile(target.id, name, color)
-                    editorOpen = false
+                    if (target == null) {
+                        Prefs.createProfile(name, color)?.let { Browser.switchProfile(it.id) }
+                        editorOpen = false
+                    } else {
+                        val wasEnabled = Prefs.profileLockEnabled(target.id)
+                        val wasMethod = Prefs.profileLockMethod(target.id)
+                        fun applyAll() {
+                            Prefs.updateProfile(target.id, name, color)
+                            when {
+                                lockOn && lockMethod == 0 -> Prefs.setProfileLockSystem(target.id)
+                                lockOn && lockMethod == 1 && lockPinNew.isNotBlank() -> Prefs.setProfileLockPin(target.id, lockPinNew)
+                                lockOn -> Unit // PIN method kept as-is (blank new PIN)
+                                else -> Prefs.clearProfileLock(target.id)
+                            }
+                            editorOpen = false
+                        }
+                        when {
+                            lockOn && lockMethod == 0 && !activity.canAuthenticate() ->
+                                lockError = "Set a fingerprint, face or screen lock on your phone first"
+                            lockOn && lockMethod == 1 && lockPinNew.isNotBlank() && lockPinNew.length < 4 ->
+                                lockError = "PIN must be at least 4 characters"
+                            lockOn && lockMethod == 1 && lockPinNew.isNotBlank() && lockPinNew != lockPinAgain ->
+                                lockError = "PINs don't match"
+                            lockOn && lockMethod == 1 && lockPinNew.isBlank() && !(wasEnabled && wasMethod == 1) ->
+                                lockError = "Enter a profile PIN"
+                            !lockOn && wasEnabled && wasMethod == 1 && !Prefs.checkProfilePin(target.id, lockCurrentPin) ->
+                                lockError = "Enter your current profile PIN to turn the lock off"
+                            lockOn && lockMethod == 0 && wasEnabled && wasMethod == 1 && !Prefs.checkProfilePin(target.id, lockCurrentPin) ->
+                                lockError = "Enter your current profile PIN first"
+                            !lockOn && wasEnabled && wasMethod == 0 ->
+                                activity.authenticate("Turn off profile lock") { ok ->
+                                    if (ok) applyAll() else lockError = "Authentication cancelled"
+                                }
+                            else -> applyAll()
+                        }
+                    }
                 }, enabled = name.isNotBlank() && (editing != null || Prefs.profiles.size < 4)) { Text(if (create) "Create" else "Save") }
             },
             dismissButton = { TextButton({ editorOpen = false }) { Text("Cancel") } },

@@ -2,6 +2,7 @@ package dev.latch.browser.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.MutableState
@@ -231,6 +232,7 @@ object Prefs {
         val all = listOf(BrowserProfile("default", "Personal")) + profiles
         activeProfileId = sp.getString("activeProfileId", "default")?.takeIf { id -> all.any { it.id == id } } ?: "default"
         sp.edit { putString("activeProfileId", activeProfileId) }
+        loadProfileLocks()
     }
 
     fun saveProfiles() {
@@ -266,6 +268,10 @@ object Prefs {
         if (id == "default") return
         profiles.removeAll { it.id == id }
         saveProfiles()
+        profileLocks.remove(id)
+        lockedProfiles.remove(id)
+        sp.edit { remove("profileLock_$id") }
+        profileLockVersion++
         if (activeProfileId == id) activateProfile("default")
     }
 
@@ -281,13 +287,110 @@ object Prefs {
 
     fun profileName(id: String): String =
         if (id == "default") defaultProfileName else profiles.firstOrNull { it.id == id }?.name ?: "Personal"
+
+    // Per-profile locks (#4): presence in profileLocks means the lock is on. Method 0 = the phone's own
+    // fingerprint/face/screen lock, method 1 = a custom PIN (stored only as a salted SHA-256 hash).
+    // Kept under profileLock_<id> keys, deliberately outside the profiles JSON and excluded from
+    // portable backups (exportPreferences). lockedProfiles is runtime-only: every enabled profile
+    // starts locked on a fresh process, and profiles re-lock when switched away from and on background.
+    private data class ProfileLockCfg(val method: Int, val salt: String, val hash: String)
+
+    private val profileLocks = mutableMapOf<String, ProfileLockCfg>()
+    val lockedProfiles = mutableStateListOf<String>()
+    var profileLockVersion by mutableIntStateOf(0)
+        private set
+
+    private fun loadProfileLocks() {
+        profileLocks.clear()
+        lockedProfiles.clear()
+        val ids = listOf("default") + profiles.map { it.id }
+        ids.forEach { id ->
+            val raw = sp.getString("profileLock_$id", null) ?: return@forEach
+            val o = runCatching { JSONObject(raw) }.getOrNull() ?: return@forEach
+            val method = o.optInt("method", 0)
+            val hash = o.optString("hash")
+            if (method == 0 || hash.isNotBlank()) {
+                profileLocks[id] = ProfileLockCfg(method, o.optString("salt"), hash)
+                lockedProfiles += id
+            }
+        }
+        profileLockVersion++
+    }
+
+    fun profileLockEnabled(id: String): Boolean {
+        profileLockVersion
+        return id in profileLocks
+    }
+
+    /** 0 = device lock (fingerprint/face/phone PIN), 1 = custom profile PIN. */
+    fun profileLockMethod(id: String): Int {
+        profileLockVersion
+        return profileLocks[id]?.method ?: 0
+    }
+
+    fun isProfileLocked(id: String): Boolean = profileLockEnabled(id) && lockedProfiles.contains(id)
+
+    fun lockProfile(id: String) {
+        if (profileLockEnabled(id) && id !in lockedProfiles) {
+            lockedProfiles += id
+            profileLockVersion++
+        }
+    }
+
+    fun unlockProfile(id: String) {
+        if (lockedProfiles.remove(id)) profileLockVersion++
+    }
+
+    private fun pinHash(salt: String, pin: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun saveProfileLock(id: String, cfg: ProfileLockCfg) {
+        profileLocks[id] = cfg
+        sp.edit {
+            putString(
+                "profileLock_$id",
+                JSONObject().put("method", cfg.method).put("salt", cfg.salt).put("hash", cfg.hash).toString(),
+            )
+        }
+        profileLockVersion++
+        // Enabling from inside a profile (its own settings) must not lock the user out mid-setup;
+        // enabling for another profile locks it straight away.
+        if (id == activeProfileId) lockedProfiles.remove(id)
+        else if (id !in lockedProfiles) lockedProfiles += id
+    }
+
+    fun setProfileLockSystem(id: String) = saveProfileLock(id, ProfileLockCfg(0, "", ""))
+
+    fun setProfileLockPin(id: String, pin: String) {
+        val salt = java.util.UUID.randomUUID().toString()
+        saveProfileLock(id, ProfileLockCfg(1, salt, pinHash(salt, pin)))
+    }
+
+    fun clearProfileLock(id: String) {
+        profileLocks.remove(id)
+        lockedProfiles.remove(id)
+        sp.edit { remove("profileLock_$id") }
+        profileLockVersion++
+    }
+
+    fun checkProfilePin(id: String, pin: String): Boolean {
+        val cfg = profileLocks[id] ?: return false
+        if (cfg.method != 1 || cfg.hash.isBlank()) return false
+        return java.security.MessageDigest.isEqual(
+            cfg.hash.toByteArray(Charsets.UTF_8),
+            pinHash(cfg.salt, pin).toByteArray(Charsets.UTF_8),
+        )
+    }
     fun profileContextId(id: String): String? = id.takeUnless { it == "default" }
 
     /** Settings snapshot for the password-encrypted portable backup. Firefox sign-in state and updater state stay device-local. */
     fun exportPreferences(): JSONObject {
         val excluded = setOf("syncPersistedState", "syncEnabled", "syncLastAt", "syncEmail", "syncLoginMigrationEmail", "updateDownloadId", "updateDownloadVersion", "updateDownloadSize", "updateLastCheck", "updateVersion", "updateVersionCode", "updateApkUrl", "updateApkSize", "updateNotes", "updatePage")
         val o = JSONObject()
-        sp.all.filterKeys { it !in excluded }.forEach { (k, v) ->
+        // Profile lock hashes are device-local secrets: never export them, even in the encrypted backup.
+        sp.all.filterKeys { it !in excluded && !it.startsWith("profileLock_") }.forEach { (k, v) ->
             when (v) {
                 is Boolean, is Int, is Long, is Float, is String -> o.put(k, v)
                 is Set<*> -> o.put(k, JSONArray(v.filterIsInstance<String>()))

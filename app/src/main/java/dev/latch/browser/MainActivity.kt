@@ -11,12 +11,14 @@ import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -38,6 +40,7 @@ import dev.latch.browser.data.HistoryStore
 import dev.latch.browser.data.Prefs
 import dev.latch.browser.ui.LatchRoot
 import dev.latch.browser.ui.LatchTheme
+import dev.latch.browser.ui.ProfileLockScreen
 import dev.latch.browser.ui.Snack
 import java.io.File
 
@@ -220,14 +223,19 @@ class MainActivity : ComponentActivity(), Host {
         if (Perf.on) window.decorView.post { Perf.mark("firstFrame") }
         setContent {
             LatchTheme {
-                // Locked: nothing of the browser is composed at all, so no page, sheet or dialog can show through.
-                if (!locked) LatchRoot(this)
+                val profileLocked = Prefs.isProfileLocked(Prefs.activeProfileId)
+                // Recents concealing follows the app lock and whichever profile is active right now.
+                SideEffect { applyRecentsPrivacy() }
+                // Locked (app or active profile): nothing of the browser is composed at all, so no page,
+                // sheet or dialog can show through.
+                if (!locked && !profileLocked) LatchRoot(this)
                 androidx.compose.animation.AnimatedVisibility(
                     Fire.burning,
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)),
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(450)),
                 ) { dev.latch.browser.ui.BurnScreen() }
                 if (locked) dev.latch.browser.ui.LockScreen(onUnlock = { unlock() }, onLeave = { moveTaskToBack(true) })
+                else if (profileLocked) ProfileLockScreen(this, onLeave = { moveTaskToBack(true) })
             }
         }
     }
@@ -256,11 +264,19 @@ class MainActivity : ComponentActivity(), Host {
             Downloads.flush()
         }
         if (Prefs.appLock && !authInFlight && !ownSheetOpen && !isChangingConfigurations) locked = true
+        // Backgrounding re-locks the active profile too (same exemptions as the app lock above).
+        if (!authInFlight && !ownSheetOpen && !isChangingConfigurations) Prefs.lockProfile(Prefs.activeProfileId)
     }
 
-    /** With the app lock on, Android 13+ shows a blank card for Latch in Recents. */
+    /**
+     * With the app lock on, or while a lock-enabled profile is active, Android 13+ shows a blank card
+     * for Latch in Recents; older Android gets FLAG_SECURE for the same effect.
+     */
     fun applyRecentsPrivacy() {
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!Prefs.appLock)
+        val hide = Prefs.appLock || Prefs.profileLockEnabled(Prefs.activeProfileId)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+        else if (hide) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     fun canAuthenticate(): Boolean = getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
