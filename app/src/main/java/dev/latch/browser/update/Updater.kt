@@ -51,7 +51,11 @@ enum class UpdateState { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, INS
 /** Checks GitHub releases for a newer version and installs it with the system package installer. */
 object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
+    private const val RELEASES = "https://github.com/${BuildConfig.UPDATE_REPO}/releases"
+    const val LATEST_PAGE = "$RELEASES/latest"
+    private val stableTag = Regex("""v?[0-9]+\.[0-9]+\.[0-9]+""")
     private const val CHECK_INTERVAL = 24 * 60 * 60 * 1000L
+    private const val RETRY_INTERVAL = 15 * 60 * 1000L
     private const val CHANNEL = "updates"
     private const val DAILY_CHECK_JOB = 0x4C415443
     private const val INSTALL_JOB = 0x4C415444
@@ -85,10 +89,16 @@ object Updater {
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
-    /** Background check, at most once a day. Posts a notification when an update is found. */
+    /** Background check, once a day, or again after 15 minutes when the last one failed. */
     fun checkIfDue() {
         if (!Prefs.autoUpdate) return
         startCheck(notify = true, dueOnly = true)
+    }
+
+    internal fun isDue(now: Long, success: Long, failure: Long): Boolean {
+        val elapsed = now - maxOf(success, failure)
+        val interval = if (failure > success) RETRY_INTERVAL else CHECK_INTERVAL
+        return (success == 0L && failure == 0L) || elapsed < 0 || elapsed >= interval
     }
 
     fun setAutomaticUpdates(enabled: Boolean) {
@@ -128,15 +138,12 @@ object Updater {
         val now = System.currentTimeMillis()
         var skip = false
         synchronized(checkLock) {
-            val last = Prefs.updateLastCheck.toLongOrNull() ?: 0L
+            val success = Prefs.updateLastCheck.toLongOrNull() ?: 0L
+            val failure = Prefs.updateLastFailure.toLongOrNull() ?: 0L
             if (checkRunning || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING ||
-                (dueOnly && now - last < CHECK_INTERVAL)
+                (dueOnly && !isDue(now, success, failure))
             ) skip = true
-            else {
-                checkRunning = true
-                // Claim today's check before doing network work so foreground and scheduled checks cannot race.
-                Prefs.updateLastCheck = now.toString()
-            }
+            else checkRunning = true
         }
         if (skip) { onFinished?.invoke(); return }
         state.value = UpdateState.CHECKING
@@ -144,8 +151,10 @@ object Updater {
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
             r.onSuccess { rel ->
+                Prefs.updateLastCheck = System.currentTimeMillis().toString()
+                Prefs.updateLastFailure = "0"
                 latest.value = rel
-                if (rel != null && isNewer(rel.version, rel.versionCode, currentVersion, BuildConfig.VERSION_CODE)) {
+                if (isNewer(rel.version, rel.versionCode, currentVersion, BuildConfig.VERSION_CODE)) {
                     saveLatest(rel)
                     state.value = UpdateState.AVAILABLE
                     if (notify) notifyAvailable(rel)
@@ -154,7 +163,8 @@ object Updater {
                     state.value = UpdateState.UP_TO_DATE
                 }
             }.onFailure {
-                message.value = "Couldn't reach GitHub (${it.message ?: it.javaClass.simpleName})"
+                Prefs.updateLastFailure = System.currentTimeMillis().toString()
+                message.value = "Couldn't reach GitHub. Check your connection."
                 state.value = UpdateState.ERROR
             }
             synchronized(checkLock) { checkRunning = false }
@@ -162,26 +172,42 @@ object Updater {
         }
     }
 
-    private fun fetchLatest(): Release? {
-        val conn = (URL(API).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 15_000
-            setRequestProperty("Accept", "application/vnd.github+json")
+    /** The latest release: from the GitHub API, or from the releases website when the API can't be reached. */
+    internal fun fetchLatest(
+        api: () -> Release = ::fetchFromApi,
+        web: () -> Release = ::fetchFromWeb,
+    ): Release = try {
+        api()
+    } catch (_: Exception) {
+        web()
+    }
+
+    private fun connection(url: String) =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            instanceFollowRedirects = false
             setRequestProperty("User-Agent", "Latch/$currentVersion")
         }
+
+    private fun fetchFromApi(): Release {
+        val conn = connection(API)
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
         try {
-            if (conn.responseCode == 404) return null
             if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val tag = json.getString("tag_name")
+            require(stableTag.matches(tag)) { "Unexpected release tag" }
             val assets = json.getJSONArray("assets")
             val releaseAssets = (0 until assets.length()).map { assets.getJSONObject(it) }
             val apks = releaseAssets
                 .filter { it.getString("name").endsWith(".apk") }
-            val asset = pickAsset(apks) ?: return null
+            val asset = pickAsset(apks) ?: error("No APK for this phone")
             val meta = releaseAssets.firstOrNull { it.getString("name") == "latch-update.json" }
                 ?.let { runCatching { JSONObject(readText(it.getString("browser_download_url"))) }.getOrNull() }
             return Release(
                 version = meta?.optString("versionName")?.takeIf { it.isNotBlank() }
-                    ?: json.getString("tag_name").removePrefix("v"),
+                    ?: tag.removePrefix("v"),
                 versionCode = meta?.optInt("versionCode", 0) ?: 0,
                 notes = json.optString("body", ""),
                 apkUrl = asset.getString("browser_download_url"),
@@ -191,6 +217,46 @@ object Updater {
         } finally {
             conn.disconnect()
         }
+    }
+
+    // github.com/<repo>/releases/latest redirects straight to the newest stable tag, even when api.github.com
+    // is unavailable (rate limit, blocked host), so the check can still find the release.
+    private fun fetchFromWeb(): Release {
+        val conn = connection(LATEST_PAGE)
+        val release = try {
+            conn.requestMethod = "HEAD"
+            check(conn.responseCode in setOf(301, 302, 303, 307, 308)) { "HTTP ${conn.responseCode}" }
+            releaseFromRedirect(checkNotNull(conn.getHeaderField("Location")), Build.SUPPORTED_ABIS)
+        } finally {
+            conn.disconnect()
+        }
+        if (!isNewer(release.version, release.versionCode, currentVersion, BuildConfig.VERSION_CODE)) return release
+
+        // A tag can exist before all APKs have been uploaded: don't offer an update that isn't there yet.
+        val asset = connection(release.apkUrl)
+        try {
+            asset.requestMethod = "HEAD"
+            check(asset.responseCode in setOf(200, 302, 303, 307, 308)) { "HTTP ${asset.responseCode}" }
+            return release
+        } finally {
+            asset.disconnect()
+        }
+    }
+
+    internal fun releaseFromRedirect(location: String, abis: Array<String>): Release {
+        val page = URL(URL(LATEST_PAGE), location).toExternalForm()
+        val tag = page.removePrefix("$RELEASES/tag/")
+        require(stableTag.matches(tag)) { "Unexpected release page" }
+        val name = abis.firstNotNullOfOrNull { apkName(it, tag) } ?: error("No APK for this phone")
+        // Pin the download to the version shown, even if another release ships before installation.
+        return Release(tag.removePrefix("v"), 0, "", "$RELEASES/download/$tag/$name", 0L, page)
+    }
+
+    private fun apkName(abi: String, tag: String): String? = when (abi) {
+        "arm64-v8a" -> "latch-$tag-arm64.apk"
+        "armeabi-v7a" -> "latch-$tag-armeabi-v7a.apk"
+        "x86_64" -> "latch-$tag-x86_64.apk"
+        else -> null
     }
 
     /**

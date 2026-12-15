@@ -311,10 +311,13 @@ fun SettingsScreen(
             if (Prefs.homeMode == 2) item {
                 TextRow("Homepage address", Prefs.homeUrl, "e.g. duckduckgo.com", 1, 2) { Prefs.homeUrl = it }
             }
+            if (Prefs.homeMode == 1) item {
+                ChoiceGroup("Logo", listOf("Latch Fling", "Latch Spin"), Prefs.blankLogo, index = 0, count = 1) { Prefs.blankLogo = it }
+            }
             item {
                 Text(
                     (when (Prefs.homeMode) {
-                        1 -> "New tabs show the Latch L mark without its tile, like Arc. Tap it to search."
+                        1 -> "New tabs show just the Latch logo, like Arc. Tap it to search."
                         2 -> "New tabs open this page. Long-press + for a private search."
                         else -> "Clock, weather, pinned sites, Wikipedia and Hacker News. Customise it below."
                     }).t,

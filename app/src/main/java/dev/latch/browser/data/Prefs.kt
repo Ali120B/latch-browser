@@ -141,6 +141,7 @@ object Prefs {
 
     // Home
     var homeMode by Pref("homeMode", 0)            // 0 Latch home, 1 blank (logo), 2 a page
+    var blankLogo by Pref("blankLogo", 0)          // the blank page's logo: 0 Latch Fling, 1 Latch Spin
     var homeUrl by Pref("homeUrl", "")
     var homeWeather by Pref("homeWeather", true)
     var homeWiki by Pref("homeWiki", true)
@@ -206,6 +207,7 @@ object Prefs {
     var askedNotifications by Pref("askedNotifications", false)
     var autoUpdate by Pref("autoUpdate", true)
     var updateLastCheck by Pref("updateLastCheck", "0")
+    var updateLastFailure by Pref("updateLastFailure", "0") // so a failed check can retry sooner than a day
     var updateVersion by Pref("updateVersion", "")
     var updateVersionCode by Pref("updateVersionCode", 0)
     var updateApkUrl by Pref("updateApkUrl", "")
@@ -495,7 +497,7 @@ object Prefs {
 
     /** Settings snapshot for the password-encrypted portable backup. Firefox sign-in state and updater state stay device-local. */
     fun exportPreferences(): JSONObject {
-        val excluded = setOf("syncPersistedState", "syncEnabled", "syncLastAt", "syncEmail", "syncLoginMigrationEmail", "updateDownloadId", "updateDownloadVersion", "updateDownloadSize", "updateLastCheck", "updateVersion", "updateVersionCode", "updateApkUrl", "updateApkSize", "updateNotes", "updatePage")
+        val excluded = setOf("syncPersistedState", "syncEnabled", "syncLastAt", "syncEmail", "syncLoginMigrationEmail", "updateDownloadId", "updateDownloadVersion", "updateDownloadSize", "updateLastCheck", "updateLastFailure", "updateVersion", "updateVersionCode", "updateApkUrl", "updateApkSize", "updateNotes", "updatePage")
         val o = JSONObject()
         // Profile lock hashes are device-local secrets: never export them, even in the encrypted backup.
         sp.all.filterKeys { it !in excluded && !it.startsWith("profileLock_") }.forEach { (k, v) ->

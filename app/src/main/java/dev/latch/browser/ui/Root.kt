@@ -434,7 +434,7 @@ fun LatchRoot(activity: MainActivity) {
                     }
                 }
                 if (tab == null) {
-                    if (Prefs.homeMode == 1) BlankHome(onSearch = { sheet = Sheet.Search() })
+                    if (Prefs.homeMode == 1) BlankHome(spin = Prefs.blankLogo == 1, onSearch = { sheet = Sheet.Search() })
                     else HomeScreen(activity, onSearch = { sheet = Sheet.Search() })
                 }
                 if (finding && tab != null) FindBar(tab, onClose = { finding = false }, modifier = Modifier.align(Alignment.TopCenter))

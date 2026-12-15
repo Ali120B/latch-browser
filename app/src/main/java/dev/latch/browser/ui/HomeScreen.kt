@@ -514,9 +514,9 @@ private val unusedPadding = PaddingValues(0.dp)
 fun homepageUrl(): String? =
     if (Prefs.homeMode == 2 && Prefs.homeUrl.isNotBlank()) dev.latch.browser.browser.Search.resolve(Prefs.homeUrl.trim()) else null
 
-/** Arc-style empty new tab: just the app logo, which you can grab, throw and spin. Tap anywhere to search. */
+/** Arc-style empty new tab: just the app logo, which you can grab, throw and spin. Tap it to search. */
 @Composable
-fun BlankHome(onSearch: () -> Unit) {
+fun BlankHome(spin: Boolean = false, onSearch: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     // Shaking the logo around would also flip the screen with auto-rotate: hold the current orientation
     // while this page is up, and hand it back to the system when leaving.
@@ -541,8 +541,9 @@ fun BlankHome(onSearch: () -> Unit) {
         SideEffect { if (constraints.maxHeight > full.intValue) full.intValue = constraints.maxHeight }
         val shift = ((full.intValue - constraints.maxHeight) / 2).coerceAtLeast(0)
         Box(Modifier.fillMaxSize().offset { IntOffset(0, shift) }) {
-            // The adaptive-icon foreground (artwork in the middle of a 108dp canvas), as a throwable toy.
-            ThrowableLogo(onTap = onSearch)
+            // The adaptive-icon foreground (artwork in the middle of a 108dp canvas), as a throwable toy...
+            // or Ark's other toy, the fidget spinner (Latch Spin).
+            if (spin) SpinLogo(onTap = onSearch) else ThrowableLogo(onTap = onSearch)
         }
     }
 }
