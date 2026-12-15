@@ -166,7 +166,7 @@ fun LatchRoot(activity: MainActivity) {
         MainActivity.launchedWithLink = false
         if (startupIntent || sheet != null) return@LaunchedEffect
         when (Prefs.startupMode) {
-            1 -> sheet = Sheet.Search()
+            1 -> if (Prefs.autoKeyboard) sheet = Sheet.Search()
             2 -> {
                 val home = homepageUrl()
                 if (home == null) sheet = Sheet.Search()
@@ -176,7 +176,7 @@ fun LatchRoot(activity: MainActivity) {
                     if (existing != null) Browser.select(existing) else Browser.newTab(home)
                 }
             }
-            else -> if (Browser.current == null) sheet = Sheet.Search()
+            else -> if (Prefs.autoKeyboard && Browser.current == null) sheet = Sheet.Search()
         }
     }
     // A link from another app opened a tab: show it, not whatever sheet or screen was on top.
@@ -343,7 +343,8 @@ fun LatchRoot(activity: MainActivity) {
                 Modifier.weight(1f).fillMaxWidth().settledImePadding(imeSource, imeTarget, pageKeyboard, density)
             ) {
                 val epoch = Browser.viewEpoch
-                val coverUp = switcher || screen != Screen.None
+                // An add-on's panel is a page of its own: only one page is ever on screen at a time.
+                val coverUp = switcher || screen != Screen.None || dev.latch.browser.browser.AddonActions.panel != null
                 val coverColor = cs.surface.toArgb()
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val pullTrigger = with(density) { 72.dp.toPx() }
@@ -584,6 +585,9 @@ fun LatchRoot(activity: MainActivity) {
                 })
             }
         }
+
+        // ---- An add-on's panel (uBlock Origin's, for one). It has the screen to itself, as in Firefox for Android.
+        dev.latch.browser.browser.AddonActions.panel?.let { p -> androidx.compose.runtime.key(p) { AddonPanelScreen(p) } }
 
         PromptHost()
 

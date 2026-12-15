@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -121,7 +123,7 @@ fun FullScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
             Spacer(Modifier.weight(1f))
             actions()
         }
-        Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 12.dp).semantics { heading() })
+        Text(title.t, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 12.dp).semantics { heading() })
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
@@ -136,6 +138,7 @@ fun SettingsScreen(
     onOpen: (Screen) -> Unit,
 ) {
     var engineDialog by remember { mutableStateOf(false) }
+    var langDialog by remember { mutableStateOf(false) }
     var dohDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
     var fireOnDialog by remember { mutableStateOf(false) }
@@ -177,7 +180,7 @@ fun SettingsScreen(
             scope.launch {
                 runCatching {
                     val data = withContext(Dispatchers.IO) { EncryptedBackup.read(EncryptedBackup.open(activity.applicationContext, uri), password.toCharArray()) }
-                    withContext(Dispatchers.Main) { EncryptedBackup.restorePreferences(data); Browser.prepareBackupRestore() }
+                    withContext(Dispatchers.Main) { EncryptedBackup.restorePreferences(data); dev.latch.browser.Lang.apply(activity); Browser.prepareBackupRestore() }
                     withContext(Dispatchers.IO) { EncryptedBackup.restoreHistory(data) }
                     withContext(Dispatchers.Main) {
                         EncryptedBackup.restoreVault(data)
@@ -223,8 +226,8 @@ fun SettingsScreen(
                         }
                         Spacer(Modifier.width(16.dp))
                         Column {
-                            Text("Make Latch your default browser", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer)
-                            Text("Open links from every app in Latch", style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
+                            Text("Make Latch your default browser".t, style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer)
+                            Text("Open links from every app in Latch".t, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
                         }
                     }
                 }
@@ -236,17 +239,19 @@ fun SettingsScreen(
 
             item { SectionLabel("Appearance") }
             item {
-                ChoiceGroup("Theme", listOf("System", "Light", "Dark"), Prefs.themeMode, index = 0, count = 6) {
+                ChoiceGroup("Theme", listOf("System", "Light", "Dark"), Prefs.themeMode, index = 0, count = 7) {
                     Prefs.themeMode = it; apply()
                 }
             }
-            item { ToggleRow("OLED black", Prefs.oled, 1, 6, "Pure black in dark mode — saves battery on OLED screens") { Prefs.oled = it; apply() } }
+            item { ToggleRow("OLED black", Prefs.oled, 1, 7, "Pure black in dark mode — saves battery on OLED screens") { Prefs.oled = it; apply() } }
             item {
-                ToggleRow("Dynamic color", Prefs.dynamicColor, 2, 6, "Match your wallpaper (Material You)", enabled = Build.VERSION.SDK_INT >= 31) { Prefs.dynamicColor = it }
+                ToggleRow("Dynamic color", Prefs.dynamicColor, 2, 7, "Match your wallpaper (Material You)", enabled = Build.VERSION.SDK_INT >= 31) { Prefs.dynamicColor = it }
             }
-            item { ChoiceGroup("Websites", listOf("Auto", "Light", "Dark"), Prefs.webTheme, index = 3, count = 6) { Prefs.webTheme = it; apply() } }
-            item { ToggleRow("Hide bar while scrolling", Prefs.autoHideBar, 4, 6, "Slides away as you scroll down a page, back when you scroll up") { Prefs.autoHideBar = it } }
-            item { ClickRow("Theme studio", "Accent, corners, bar and wallpaper blend", 5, 6) { studio = true } }
+            item { ChoiceGroup("Websites", listOf("Auto", "Light", "Dark"), Prefs.webTheme, index = 3, count = 7) { Prefs.webTheme = it; apply() } }
+            item { ToggleRow("Hide bar while scrolling", Prefs.autoHideBar, 4, 7, "Slides away as you scroll down a page, back when you scroll up") { Prefs.autoHideBar = it } }
+            // Latch's own language: the phone's when Latch has it, or one picked here.
+            item { ClickRow("Language", dev.latch.browser.Lang.NAMES[Prefs.language] ?: "System", 5, 7) { langDialog = true } }
+            item { ClickRow("Theme studio", "Accent, corners, bar and wallpaper blend", 6, 7) { studio = true } }
             item {
                 SettingBlock("Text size · ${Math.round(Prefs.uiTextScale * 100)}%", 0, 2) {
                     Slider(
@@ -255,12 +260,11 @@ fun SettingsScreen(
                         valueRange = 0.8f..1.5f,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "Affects Latch's menus, settings and tabs, not website text. Use the menu's Zoom for pages.",
+                        Text("Affects Latch's menus, settings and tabs, not website text. Use the menu's Zoom for pages.".t,
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { Prefs.uiTextScale = 1f }) { Text("Reset") }
+                        TextButton(onClick = { Prefs.uiTextScale = 1f }) { Text("Reset".t) }
                     }
                     Spacer(Modifier.height(4.dp))
                     // Live preview: everything here is normal Compose text, so it grows and shrinks with the slider.
@@ -269,11 +273,11 @@ fun SettingsScreen(
                             Box(
                                 Modifier.size(38.dp).clip(CircleShape).background(cs.primaryContainer),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("Aa", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer) }
+                            ) { Text("Aa".t, style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer) }
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text("The quick brown fox", style = MaterialTheme.typography.titleMedium)
-                                Text("Jumps over the lazy dog", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text("The quick brown fox".t, style = MaterialTheme.typography.titleMedium)
+                                Text("Jumps over the lazy dog".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }
                         }
                     }
@@ -287,12 +291,11 @@ fun SettingsScreen(
                         valueRange = 0.85f..1.15f,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "Scales the spacing, bars, cards and icons around Latch's text.",
+                        Text("Scales the spacing, bars, cards and icons around Latch's text.".t,
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { Prefs.uiScale = 1f }) { Text("Reset") }
+                        TextButton(onClick = { Prefs.uiScale = 1f }) { Text("Reset".t) }
                     }
                 }
             }
@@ -310,28 +313,31 @@ fun SettingsScreen(
             }
             item {
                 Text(
-                    when (Prefs.homeMode) {
+                    (when (Prefs.homeMode) {
                         1 -> "New tabs show the Latch L mark without its tile, like Arc. Tap it to search."
                         2 -> "New tabs open this page. Long-press + for a private search."
                         else -> "Clock, weather, pinned sites, Wikipedia and Hacker News. Customise it below."
-                    },
+                    }).t,
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
                 )
             }
-            item { ChoiceGroup("Clock", listOf("System", "12-hour", "24-hour"), Prefs.clock, index = 0, count = 7) { Prefs.clock = it } }
-            item { ToggleRow("Weather", Prefs.homeWeather, 1, 7, "Open-Meteo, no account needed") { Prefs.homeWeather = it } }
-            item { TextRow("Weather city", Prefs.weatherCity, "Leave empty to use your location", 2, 7) { Prefs.weatherCity = it } }
-            item { ToggleRow("Fahrenheit", Prefs.fahrenheit, 3, 7) { Prefs.fahrenheit = it } }
-            item { ToggleRow("Wikipedia", Prefs.homeWiki, 4, 7, "Featured article, news, on this day") { Prefs.homeWiki = it } }
-            item { ToggleRow("Hacker News", Prefs.homeHN, 5, 7) { Prefs.homeHN = it } }
-            item { ToggleRow("Recently visited", Prefs.homeRecent, 6, 7) { Prefs.homeRecent = it } }
+            if (Prefs.homeMode == 0) {
+                item { ChoiceGroup("Clock", listOf("System", "12-hour", "24-hour"), Prefs.clock, index = 0, count = 7) { Prefs.clock = it } }
+                item { ToggleRow("Weather", Prefs.homeWeather, 1, 7, "Open-Meteo, no account needed") { Prefs.homeWeather = it } }
+                item { TextRow("Weather city", Prefs.weatherCity, "Leave empty to use your location", 2, 7) { Prefs.weatherCity = it } }
+                item { ToggleRow("Fahrenheit", Prefs.fahrenheit, 3, 7) { Prefs.fahrenheit = it } }
+                item { ToggleRow("Wikipedia", Prefs.homeWiki, 4, 7, "Featured article, news, on this day") { Prefs.homeWiki = it } }
+                item { ToggleRow("Hacker News", Prefs.homeHN, 5, 7) { Prefs.homeHN = it } }
+                item { ToggleRow("Recently visited", Prefs.homeRecent, 6, 7) { Prefs.homeRecent = it } }
+            }
+            item { ToggleRow("Auto-open keyboard", Prefs.autoKeyboard, 0, 1, "Open Search and the keyboard when Latch starts. Off: just open the app and tap + to search.") { Prefs.autoKeyboard = it } }
 
             item { SectionLabel("Ad blocker") }
+            val adsOn = Prefs.adBlock && Engine.adBlocker?.metaData?.enabled != false
             item {
                 val ubo = Engine.adBlocker
-                ToggleRow(
-                    "Block ads", Prefs.adBlock && ubo?.metaData?.enabled != false, 0, 2,
+                ToggleRow("Block ads", Prefs.adBlock && ubo?.metaData?.enabled != false, 0, if (adsOn) 2 else 1,
                     when {
                         Engine.adBlockInstalling.value -> "Setting up uBlock Origin…"
                         ubo != null -> "uBlock Origin ${ubo.metaData.version} · ads, trackers, malware & annoyances"
@@ -339,7 +345,7 @@ fun SettingsScreen(
                     },
                 ) { Engine.setAdBlock(activity, it) }
             }
-            item {
+            if (adsOn) item {
                 ClickRow("Filters & allowed sites", "Choose filter lists, allow ads on sites you support", 1, 2) {
                     val url = Engine.adBlocker?.metaData?.optionsPageUrl
                     if (url != null) { Browser.newTab(url); onBack() } else Browser.host?.snack("Turn on the ad blocker first")
@@ -348,38 +354,36 @@ fun SettingsScreen(
 
             item { SectionLabel("Summarize") }
             item {
-                ToggleRow(
-                    "AI summaries", Prefs.aiSummary == 1, 0, 3,
+                ToggleRow("AI summaries", Prefs.aiSummary == 1, 0, if (Prefs.aiSummary == 1) 3 else 1,
                     "Sends the page's text to an AI service for a real summary. Off: key sentences are picked on your device. Never used in private tabs.",
                 ) { Prefs.aiSummary = if (it) 1 else 2 }
             }
-            item {
-                ToggleRow(
-                    "Browse for me", Prefs.browseForMe, 1, 3,
+            if (Prefs.aiSummary == 1) item {
+                ToggleRow("Browse for me", Prefs.browseForMe, 1, 3,
                     "Show a small Browse for me pill beside each search suggestion. It reads the top results and writes one cited answer.",
                 ) { Prefs.browseForMe = it }
             }
-            item {
-                ClickRow(
-                    "AI provider",
+            if (Prefs.aiSummary == 1) item {
+                ClickRow("AI provider",
                     if (Prefs.aiCustomEnabled) "Custom · ${AiSummary.provider(Prefs.aiProvider).name}" else "Pollinations (free, no key)",
                     2, 3,
                 ) { onOpen(Screen.AiProviders) }
             }
 
             item { SectionLabel("Privacy & security") }
-            item { ChoiceGroup("Tracking protection", listOf("Off", "Standard", "Strict"), Prefs.etp, index = 0, count = 6) { Prefs.etp = it; apply() } }
-            item { ToggleRow("HTTPS-only mode", Prefs.httpsOnly, 1, 6, "Upgrade every connection to HTTPS") { Prefs.httpsOnly = it; apply() } }
-            item { ToggleRow("Global Privacy Control", Prefs.gpc, 2, 6, "Tell sites not to sell or share your data") { Prefs.gpc = it; apply() } }
-            item { ToggleRow("Safe Browsing", Prefs.safeBrowsing, 3, 6, "Warn about phishing and malware") { Prefs.safeBrowsing = it; apply() } }
-            item { ClickRow("Secure DNS (DNS over HTTPS)", Engine.dohName(), 4, 6) { dohDialog = true } }
-            item { ClickRow("Clear browsing data", "History, cookies, cache, permissions", 5, 6) { clearDialog = true } }
+            item { ChoiceGroup("Tracking protection", listOf("Off", "Standard", "Strict"), Prefs.etp, index = 0, count = 7) { Prefs.etp = it; apply() } }
+            item { ToggleRow("HTTPS-only mode", Prefs.httpsOnly, 1, 7, "Upgrade every connection to HTTPS") { Prefs.httpsOnly = it; apply() } }
+            item { ToggleRow("Global Privacy Control", Prefs.gpc, 2, 7, "Tell sites not to sell or share your data") { Prefs.gpc = it; apply() } }
+            item { ToggleRow("Safe Browsing", Prefs.safeBrowsing, 3, 7, "Warn about phishing and malware") { Prefs.safeBrowsing = it; apply() } }
+            item { ClickRow("Secure DNS (DNS over HTTPS)", Engine.dohName(), 4, 7) { dohDialog = true } }
+            item { ClickRow("Clear browsing data", "History, cookies, cache, permissions", 5, 7) { clearDialog = true } }
+            item { ToggleRow("Screenshot restriction", Prefs.noScreenshots, 6, 7, "Blocks screenshots and screen recording, and shows a blank screen when sharing") { Prefs.noScreenshots = it; activity.applyRecentsPrivacy() } }
 
             item { SectionLabel("Forget & lock") }
             val fireRows = if (Prefs.forget) 5 else 2
+            val lockRows = if (Prefs.appLock) 1 else 0
             item {
-                ToggleRow(
-                    "Forget everything when closed", Prefs.forget, 0, fireRows,
+                ToggleRow("Forget everything when closed", Prefs.forget, 0, fireRows,
                     "Every start is a blank slate, like DuckDuckGo: tabs, history, cookies and sign-ins are erased. Fireproofed sites stay signed in.",
                 ) { on -> if (on) fireOnDialog = true else Prefs.forget = false }
             }
@@ -392,12 +396,13 @@ fun SettingsScreen(
                 item { ClickRow("Forget now", "Erase this session and start fresh", 3, fireRows) { burnDialog = true } }
             }
             item {
-                ToggleRow(
-                    "App lock", Prefs.appLock, fireRows - 1, fireRows,
+                ToggleRow("App lock", Prefs.appLock, fireRows - 1, fireRows + lockRows,
                     "Fingerprint, face or your screen lock to open Latch. Hides Latch's preview in Recents on Android 13+.",
                 ) { on ->
                     if (!on) {
-                        Prefs.appLock = false; activity.applyRecentsPrivacy()
+                        // Turning the lock off asks first, so someone holding an unlocked phone can't.
+                        if (!activity.canAuthenticate()) { Prefs.appLock = false; activity.applyRecentsPrivacy() }
+                        else activity.authenticate("Turn off app lock", "Confirm it's you") { ok -> if (ok) { Prefs.appLock = false; activity.applyRecentsPrivacy() } }
                     } else if (!activity.canAuthenticate()) {
                         Browser.host?.snack("Set up a screen lock or fingerprint in Android settings first", "Settings") {
                             runCatching { activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
@@ -406,6 +411,10 @@ fun SettingsScreen(
                         if (ok) { Prefs.appLock = true; activity.applyRecentsPrivacy() }
                     }
                 }
+            }
+
+            if (Prefs.appLock) item {
+                ChoiceGroup("Lock after leaving Latch", listOf("Right away", "1 min", "5 min", "15 min", "30 min"), Prefs.lockAfter, index = fireRows, count = fireRows + 1) { Prefs.lockAfter = it }
             }
 
             item { SectionLabel("Tabs & speed") }
@@ -419,16 +428,14 @@ fun SettingsScreen(
                         onValueChange = { Prefs.sleepCustomMinutes = Math.round(it).coerceIn(1, 240) },
                         valueRange = 1f..240f,
                     )
-                    Text(
-                        "A tab goes to sleep after this many minutes without use. Tabs playing media, on a call, private tabs and sites kept awake never sleep.",
+                    Text("A tab goes to sleep after this many minutes without use. Tabs playing media, on a call, private tabs and sites kept awake never sleep.".t,
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
             }
             item {
                 SettingBlock("How sleeping works", 1, 5) {
-                    Text(
-                        "Sleeping tabs save memory and restore your place when reopened. Media, calls, private tabs and sites marked Keep awake are exempt.",
+                    Text("Sleeping tabs save memory and restore your place when reopened. Media, calls, private tabs and sites marked Keep awake are exempt.".t,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -437,14 +444,12 @@ fun SettingsScreen(
                 ChoiceGroup("Close tabs you haven't used for", listOf("Never", "A day", "A week", "A month"), Prefs.closeAfter, index = 2, count = 5) { Prefs.closeAfter = it; Browser.sleepCheck() }
             }
             item {
-                ToggleRow(
-                    "Connect ahead while typing", Prefs.preconnect, 3, 5,
+                ToggleRow("Connect ahead while typing", Prefs.preconnect, 3, 5,
                     "Opens the connection to your search engine, and to a site whose address Latch recognises, before you press Go. Never in private tabs.",
                 ) { Prefs.preconnect = it }
             }
             item {
-                ToggleRow(
-                    "Keep switcher position", Prefs.keepSwitcherPosition, 4, 5,
+                ToggleRow("Keep switcher position", Prefs.keepSwitcherPosition, 4, 5,
                     "Closing a tab stays on the card you're viewing instead of jumping to the current tab.",
                 ) { Prefs.keepSwitcherPosition = it }
             }
@@ -455,8 +460,7 @@ fun SettingsScreen(
             item { ChoiceGroup("Autoplay", listOf("Allow", "No sound", "Block"), Prefs.autoplay, index = 2, count = 6) { Prefs.autoplay = it } }
             item { ToggleRow("Desktop site by default", Prefs.desktopDefault, 3, 6) { Prefs.desktopDefault = it } }
             item {
-                ToggleRow(
-                    "Restore tabs on launch", Prefs.restoreTabs && !Prefs.forget, 4, 6,
+                ToggleRow("Restore tabs on launch", Prefs.restoreTabs && !Prefs.forget, 4, 6,
                     if (Prefs.forget) "Off while Forget everything when closed is on" else null, enabled = !Prefs.forget,
                 ) { Prefs.restoreTabs = it }
             }
@@ -494,8 +498,7 @@ fun SettingsScreen(
             item { SectionLabel("Sync") }
             item {
                 val signed = FirefoxSync.signedIn
-                ClickRow(
-                    "Firefox Sync",
+                ClickRow("Firefox Sync",
                     when {
                         !FirefoxSync.available -> "Not configured in this build"
                         signed -> "${FirefoxSync.email.ifBlank { Prefs.syncEmail }} · ${syncAgo(FirefoxSync.lastSync)}"
@@ -510,8 +513,7 @@ fun SettingsScreen(
 
             item { SectionLabel("Advanced") }
             item {
-                ToggleRow(
-                    "Experimental web features", Prefs.experimentalWeb, 0, 4,
+                ToggleRow("Experimental web features", Prefs.experimentalWeb, 0, 4,
                     "WebGPU, CSS masonry, cross-page view transitions and Web MIDI before Firefox ships them on Android. Restart Latch after changing.",
                 ) { Prefs.experimentalWeb = it; apply() }
             }
@@ -540,14 +542,30 @@ fun SettingsScreen(
         }
     }
 
+    if (langDialog) AlertDialog(
+        onDismissRequest = { langDialog = false },
+        title = { Text("Language".t) },
+        text = {
+            // Each language under its own name, so it can be found from any other one.
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                (listOf("" to "System") + dev.latch.browser.Lang.NAMES.toList()).forEach { (code, name) ->
+                    Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(latchCorner(14.dp))).selectable(selected = Prefs.language == code, role = androidx.compose.ui.semantics.Role.RadioButton) { Prefs.language = code; dev.latch.browser.Lang.apply(activity); langDialog = false }.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(Prefs.language == code, null); Spacer(Modifier.width(10.dp)); Text(name)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ langDialog = false }) { Text("Done".t) } },
+    )
+
     if (backupChoice) AlertDialog(
         onDismissRequest = { backupChoice = false },
-        title = { Text("Encrypted backup") },
+        title = { Text("Encrypted backup".t) },
         text = {
-            Text("Export or restore profiles, settings, open tab addresses, history, and saved passwords. Restore replaces those items on this device. The file is encrypted with a password you choose. Website sign-ins and Firefox account credentials aren't included.")
+            Text("Export or restore profiles, settings, open tab addresses, history, and saved passwords. Restore replaces those items on this device. The file is encrypted with a password you choose. Website sign-ins and Firefox account credentials aren't included.".t)
         },
-        confirmButton = { TextButton({ backupChoice = false; backupMode = 1; backupError = null; backupPasswordDialog = true }) { Text("Export") } },
-        dismissButton = { TextButton({ backupChoice = false; backupMode = 2; backupError = null; backupPasswordDialog = true }) { Text("Restore") } },
+        confirmButton = { TextButton({ backupChoice = false; backupMode = 1; backupError = null; backupPasswordDialog = true }) { Text("Export".t) } },
+        dismissButton = { TextButton({ backupChoice = false; backupMode = 2; backupError = null; backupPasswordDialog = true }) { Text("Restore".t) } },
     )
 
     if (backupPasswordDialog) AlertDialog(
@@ -557,10 +575,10 @@ fun SettingsScreen(
             Column {
                 Text(if (backupMode == 1) "Use at least 8 characters. You'll need this password to restore the file." else "Enter the password used when this backup was created.")
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(backupPassword, { backupPassword = it; backupError = null }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(backupPassword, { backupPassword = it; backupError = null }, label = { Text("Password".t) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 if (backupMode == 1) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(backupPasswordAgain, { backupPasswordAgain = it; backupError = null }, label = { Text("Confirm password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(backupPasswordAgain, { backupPasswordAgain = it; backupError = null }, label = { Text("Confirm password".t) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 }
                 backupError?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             }
@@ -580,12 +598,12 @@ fun SettingsScreen(
                 }
             }) { Text(if (backupMode == 1) "Choose file" else "Select file") }
         },
-        dismissButton = { TextButton({ backupPasswordDialog = false; backupPassword = ""; backupPasswordAgain = "" }) { Text("Cancel") } },
+        dismissButton = { TextButton({ backupPasswordDialog = false; backupPassword = ""; backupPasswordAgain = "" }) { Text("Cancel".t) } },
     )
 
     if (engineDialog) AlertDialog(
         onDismissRequest = { engineDialog = false },
-        title = { Text("Search engine") },
+        title = { Text("Search engine".t) },
         text = {
             Column {
                 Search.engines.forEach { e ->
@@ -595,12 +613,12 @@ fun SettingsScreen(
                 }
             }
         },
-        confirmButton = { TextButton({ engineDialog = false }) { Text("Done") } },
+        confirmButton = { TextButton({ engineDialog = false }) { Text("Done".t) } },
     )
 
     if (dohDialog) AlertDialog(
         onDismissRequest = { dohDialog = false },
-        title = { Text("Secure DNS") },
+        title = { Text("Secure DNS".t) },
         text = {
             var custom by remember { mutableStateOf(Prefs.dohCustom.ifBlank { "https://" }) }
             var editing by remember { mutableStateOf(Prefs.doh == Engine.DOH_CUSTOM) }
@@ -613,12 +631,12 @@ fun SettingsScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth().clip(CircleShape).selectable(selected = editing, role = androidx.compose.ui.semantics.Role.RadioButton) { editing = true }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(editing, null); Spacer(Modifier.width(10.dp)); Text("Custom")
+                    RadioButton(editing, null); Spacer(Modifier.width(10.dp)); Text("Custom".t)
                 }
                 if (editing) {
                     OutlinedTextField(
                         custom, { custom = it.trim() }, singleLine = true, shape = RoundedCornerShape(latchCorner(16.dp)),
-                        label = { Text("Resolver URL") }, isError = showError,
+                        label = { Text("Resolver URL".t) }, isError = showError,
                         supportingText = { Text(if (showError) "Needs a full https:// address" else "e.g. https://dns.example.com/dns-query") },
                         keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -626,11 +644,11 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { Prefs.dohCustom = custom; Prefs.doh = Engine.DOH_CUSTOM; Engine.applySettings(); dohDialog = false },
                         enabled = ok, modifier = Modifier.align(Alignment.End),
-                    ) { Text("Use this resolver") }
+                    ) { Text("Use this resolver".t) }
                 }
             }
         },
-        confirmButton = { TextButton({ dohDialog = false }) { Text("Done") } },
+        confirmButton = { TextButton({ dohDialog = false }) { Text("Done".t) } },
     )
 
     if (clearDialog) ClearDataDialog { clearDialog = false }
@@ -639,7 +657,7 @@ fun SettingsScreen(
     if (burnDialog) AlertDialog(
         onDismissRequest = { burnDialog = false },
         icon = { MIcon("*" + Sym.Fire, null, tint = cs.error) },
-        title = { Text("Forget everything now?") },
+        title = { Text("Forget everything now?".t) },
         text = {
             val n = Prefs.fireproof.size
             Text(
@@ -648,16 +666,16 @@ fun SettingsScreen(
             )
         },
         confirmButton = {
-            TextButton({ burnDialog = false; onBack(); dev.latch.browser.browser.Fire.burn { Browser.host?.snack("Everything was erased") } }) { Text("Forget everything", color = cs.error) }
+            TextButton({ burnDialog = false; onBack(); dev.latch.browser.browser.Fire.burn { Browser.host?.snack("Everything was erased") } }) { Text("Forget everything".t, color = cs.error) }
         },
-        dismissButton = { TextButton({ burnDialog = false }) { Text("Cancel") } },
+        dismissButton = { TextButton({ burnDialog = false }) { Text("Cancel".t) } },
     )
     if (pinsDialog) AlertDialog(
         onDismissRequest = { pinsDialog = false },
-        title = { Text("Pins widget") },
+        title = { Text("Pins widget".t) },
         text = {
             if (Prefs.pins.isEmpty()) {
-                Text("Pin a site from Latch’s menu first, then choose which pins appear in the widget.")
+                Text("Pin a site from Latch’s menu first, then choose which pins appear in the widget.".t)
             } else {
                 Column {
                     Column(
@@ -678,8 +696,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    Text(
-                        "Leave every box unchecked to show all pins.",
+                    Text("Leave every box unchecked to show all pins.".t,
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -687,9 +704,9 @@ fun SettingsScreen(
             }
         },
         confirmButton = {
-            TextButton({ Prefs.setWidgetPins(widgetSel.toList()); pinsDialog = false }) { Text("Save") }
+            TextButton({ Prefs.setWidgetPins(widgetSel.toList()); pinsDialog = false }) { Text("Save".t) }
         },
-        dismissButton = { TextButton({ pinsDialog = false }) { Text("Cancel") } },
+        dismissButton = { TextButton({ pinsDialog = false }) { Text("Cancel".t) } },
     )
     if (studio) ThemeStudioDialog { studio = false }
 }
@@ -804,8 +821,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         ) {
             item {
-                Text(
-                    "Profiles keep tabs, sign-ins, site data and history separate.",
+                Text("Profiles keep tabs, sign-ins, site data and history separate.".t,
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -841,12 +857,12 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                             }
                             DropdownMenu(expanded = menuFor == profile.id, onDismissRequest = { menuFor = null }) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit profile") },
+                                    text = { Text("Edit profile".t) },
                                     leadingIcon = { MIcon(Sym.Edit, null) },
                                     onClick = { menuFor = null; openEditor(profile) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Delete") },
+                                    text = { Text("Delete".t) },
                                     leadingIcon = { MIcon(Sym.Delete, null, tint = cs.error) },
                                     // The built-in profile stays, and deleting needs another profile to fall back to.
                                     enabled = profile.id != "default" && profiles.size > 1,
@@ -869,7 +885,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         MIcon(Sym.Add, null, tint = cs.primary)
                         Spacer(Modifier.width(14.dp))
-                        Text("Create profile", style = MaterialTheme.typography.titleMedium, color = cs.primary)
+                        Text("Create profile".t, style = MaterialTheme.typography.titleMedium, color = cs.primary)
                     }
                 }
             }
@@ -886,7 +902,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
             title = { Text(if (create) "Create profile" else "Edit profile") },
             text = {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    Text("Profiles keep tabs, sign-ins, site data and history separate.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Profiles keep tabs, sign-ins, site data and history separate.".t, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
                         val shown = dev.latch.browser.data.BrowserProfile(
@@ -900,8 +916,8 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                         }
                         Spacer(Modifier.width(14.dp))
                         OutlinedTextField(
-                            name, { name = it.take(24) }, label = { Text("Profile name") },
-                            placeholder = { Text("Work, School, Kids…") }, singleLine = true, modifier = Modifier.weight(1f),
+                            name, { name = it.take(24) }, label = { Text("Profile name".t) },
+                            placeholder = { Text("Work, School, Kids…".t) }, singleLine = true, modifier = Modifier.weight(1f),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = Modifier.fillMaxWidth()) {
@@ -920,12 +936,12 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                         }
                     }
                     when (kind) {
-                        0 -> Text("Shows the first letter of the name.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                        0 -> Text("Shows the first letter of the name.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                         1 -> {
                             OutlinedTextField(
                                 symbol, { symbol = lastGrapheme(it) }, singleLine = true,
-                                label = { Text("Emoji or symbol") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                supportingText = { Text("One emoji, letter or sign from your keyboard") },
+                                label = { Text("Emoji or symbol".t) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                supportingText = { Text("One emoji, letter or sign from your keyboard".t) },
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                                 items(PROFILE_SYMBOLS) { s ->
@@ -944,7 +960,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                         }) { MIcon(Sym.Image, null); Spacer(Modifier.width(6.dp)); Text(if (photo == 0L) "Choose a picture" else "Choose another picture") }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("Icon colour", style = MaterialTheme.typography.titleSmall)
+                    Text("Icon colour".t, style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeAccents.take(4).forEach { c ->
@@ -963,7 +979,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProfileAvatar(dev.latch.browser.data.BrowserProfile("", name, color), 28.dp)
                             Spacer(Modifier.width(12.dp))
-                            Text("Custom colour", style = MaterialTheme.typography.bodySmall)
+                            Text("Custom colour".t, style = MaterialTheme.typography.bodySmall)
                         }
                         Text("Hue · ${Math.round(hue)}°", style = MaterialTheme.typography.bodySmall)
                         Slider(value = hue, onValueChange = { hue = it; setHsv() }, valueRange = 0f..360f)
@@ -978,9 +994,8 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                         Spacer(Modifier.height(16.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Lock profile", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Require unlock when switching to this profile, and again after leaving Latch.",
+                                Text("Lock profile".t, style = MaterialTheme.typography.titleSmall)
+                                Text("Require unlock when switching to this profile, and again after leaving Latch.".t,
                                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                                 )
                             }
@@ -994,8 +1009,8 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                             ) {
                                 RadioButton(selected = lockMethod == 0, onClick = { lockMethod = 0; lockError = null })
                                 Column {
-                                    Text("Device lock", style = MaterialTheme.typography.bodyLarge)
-                                    Text("Fingerprint, face or your phone PIN", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text("Device lock".t, style = MaterialTheme.typography.bodyLarge)
+                                    Text("Fingerprint, face or your phone PIN".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 }
                             }
                             Row(
@@ -1004,19 +1019,18 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                             ) {
                                 RadioButton(selected = lockMethod == 1, onClick = { lockMethod = 1; lockError = null })
                                 Column {
-                                    Text("Profile PIN", style = MaterialTheme.typography.bodyLarge)
-                                    Text("A PIN used only for this profile", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text("Profile PIN".t, style = MaterialTheme.typography.bodyLarge)
+                                    Text("A PIN used only for this profile".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 }
                             }
                             if (lockMethod == 0) {
                                 if (!activity.canAuthenticate()) {
-                                    Text(
-                                        "Set a fingerprint, face or screen lock on your phone first.",
+                                    Text("Set a fingerprint, face or screen lock on your phone first.".t,
                                         style = MaterialTheme.typography.bodySmall, color = cs.error,
                                     )
                                 } else if (wasEnabled && wasMethod == 1) {
                                     Spacer(Modifier.height(8.dp))
-                                    OutlinedTextField(lockCurrentPin, { lockCurrentPin = it; lockError = null }, label = { Text("Current profile PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                                    OutlinedTextField(lockCurrentPin, { lockCurrentPin = it; lockError = null }, label = { Text("Current profile PIN".t) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                                 }
                             } else {
                                 Spacer(Modifier.height(8.dp))
@@ -1026,16 +1040,15 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                OutlinedTextField(lockPinAgain, { lockPinAgain = it; lockError = null }, label = { Text("Confirm PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                                OutlinedTextField(lockPinAgain, { lockPinAgain = it; lockError = null }, label = { Text("Confirm PIN".t) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                                 Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "If you forget this PIN and have no phone screen lock, this profile cannot be recovered.",
+                                Text("If you forget this PIN and have no phone screen lock, this profile cannot be recovered.".t,
                                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                                 )
                             }
                         } else if (wasEnabled && wasMethod == 1) {
                             Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(lockCurrentPin, { lockCurrentPin = it; lockError = null }, label = { Text("Enter current PIN to turn off") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                            OutlinedTextField(lockCurrentPin, { lockCurrentPin = it; lockError = null }, label = { Text("Enter current PIN to turn off".t) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                         }
                         lockError?.let {
                             Spacer(Modifier.height(8.dp))
@@ -1089,7 +1102,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                     }
                 }, enabled = name.isNotBlank() && !loadingPhoto && (editing != null || Prefs.profiles.size < 4)) { Text(if (create) "Create" else "Save") }
             },
-            dismissButton = { TextButton({ closeEditor() }) { Text("Cancel") } },
+            dismissButton = { TextButton({ closeEditor() }) { Text("Cancel".t) } },
         )
     }
 
@@ -1098,14 +1111,14 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
             onDismissRequest = { toDelete = null },
             icon = { MIcon(Sym.Delete, null, tint = cs.error) },
             title = { Text("Delete ${p.name}?") },
-            text = { Text("This closes all of the profile's tabs and deletes its browsing history. It can't be undone.") },
+            text = { Text("This closes all of the profile's tabs and deletes its browsing history. It can't be undone.".t) },
             confirmButton = {
                 TextButton(onClick = {
                     Browser.deleteProfile(p.id)
                     toDelete = null
-                }) { Text("Delete", color = cs.error) }
+                }) { Text("Delete".t, color = cs.error) }
             },
-            dismissButton = { TextButton({ toDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton({ toDelete = null }) { Text("Cancel".t) } },
         )
     }
 }
@@ -1128,10 +1141,10 @@ private fun ThemeStudioDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Theme studio") },
+        title = { Text("Theme studio".t) },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text("Accent", style = MaterialTheme.typography.titleSmall)
+                Text("Accent".t, style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (i in 0..4) AccSwatch(i)
@@ -1165,12 +1178,12 @@ private fun ThemeStudioDialog(onDismiss: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done".t) } },
         dismissButton = {
             TextButton(onClick = {
                 Prefs.accentColor = 0; Prefs.accentCustom = 0L; Prefs.cornerScale = 1f; Prefs.barOpacity = 1f
                 custom = false
-            }) { Text("Reset") }
+            }) { Text("Reset".t) }
         },
     )
 }
@@ -1182,7 +1195,7 @@ private fun CustomSwatch(selected: Boolean, color: Color, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (selected) MIcon(Sym.Check, "Custom accent selected", Modifier.size(20.dp), tint = Color.White)
-        else Text("＋", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        else Text("＋".t, style = MaterialTheme.typography.titleMedium, color = Color.White)
     }
 }
 
@@ -1194,7 +1207,7 @@ private fun AccSwatch(index: Int) {
         Modifier.size(40.dp).clip(CircleShape).background(color).clickable { Prefs.accentColor = index },
         contentAlignment = Alignment.Center,
     ) {
-        if (index == 0) Text("A", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        if (index == 0) Text("A".t, style = MaterialTheme.typography.titleMedium, color = Color.White)
         else if (selected) MIcon(Sym.Check, "Selected accent", Modifier.size(20.dp), tint = Color.White)
     }
 }
@@ -1261,7 +1274,7 @@ private fun ProfileCustomSwatch(selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (selected) MIcon(Sym.Check, "Custom colour selected", Modifier.size(18.dp), tint = Color.White)
-        else Text("＋", style = MaterialTheme.typography.titleSmall, color = Color.White)
+        else Text("＋".t, style = MaterialTheme.typography.titleSmall, color = Color.White)
     }
 }
 
@@ -1287,7 +1300,7 @@ private fun FireOnDialog(onDone: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDone,
         icon = { MIcon("*" + Sym.Fire, null, tint = cs.error) },
-        title = { Text("Forget everything when closed?") },
+        title = { Text("Forget everything when closed?".t) },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Text(
@@ -1295,13 +1308,12 @@ private fun FireOnDialog(onDone: () -> Unit) {
                         "permissions. You'll be signed out of every site that isn't fireproofed.",
                 )
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "That includes everything you have open and saved right now, the next time Latch closes. It can't be undone.",
+                Text("That includes everything you have open and saved right now, the next time Latch closes. It can't be undone.".t,
                     color = cs.error, style = MaterialTheme.typography.bodyMedium,
                 )
                 if (open.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
-                    Text("Keep signed in to:", style = MaterialTheme.typography.titleSmall)
+                    Text("Keep signed in to:".t, style = MaterialTheme.typography.titleSmall)
                     open.forEach { site ->
                         Row(
                             Modifier.fillMaxWidth().clip(CircleShape).toggleable(site in keep, role = androidx.compose.ui.semantics.Role.Checkbox) { if (it) keep.add(site) else keep.remove(site) }.heightIn(min = 48.dp),
@@ -1318,9 +1330,9 @@ private fun FireOnDialog(onDone: () -> Unit) {
                 Browser.saveNow()
                 Browser.host?.snack("Latch will forget everything when it closes")
                 onDone()
-            }) { Text("Turn on", color = cs.error) }
+            }) { Text("Turn on".t, color = cs.error) }
         },
-        dismissButton = { TextButton(onDone) { Text("Cancel") } },
+        dismissButton = { TextButton(onDone) { Text("Cancel".t) } },
     )
 }
 
@@ -1332,15 +1344,14 @@ private fun FireproofDialog(onDone: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDone,
         icon = { MIcon("*" + Sym.Fire, null, tint = cs.primary) },
-        title = { Text("Fireproofed sites") },
+        title = { Text("Fireproofed sites".t) },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text(
-                    "These keep their cookies and sign-ins when Latch forgets everything else. Fireproof a site from its site info (the icon left of the address), or when Latch asks after you sign in.",
+                Text("These keep their cookies and sign-ins when Latch forgets everything else. Fireproof a site from its site info (the icon left of the address), or when Latch asks after you sign in.".t,
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
-                if (Prefs.fireproof.isEmpty()) Text("No sites yet.")
+                if (Prefs.fireproof.isEmpty()) Text("No sites yet.".t)
                 Prefs.fireproof.toList().forEach { site ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(site, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -1349,15 +1360,15 @@ private fun FireproofDialog(onDone: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onDone) { Text("Done") } },
+        confirmButton = { TextButton(onDone) { Text("Done".t) } },
     )
     removing?.let { site ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Stop fireproofing $site?") },
             text = { Text("You'll be signed out of $site, and its data erased, the next time Latch closes.") },
-            confirmButton = { TextButton({ Prefs.setFireproof(site, false); removing = null }) { Text("Remove", color = cs.error) } },
-            dismissButton = { TextButton({ removing = null }) { Text("Keep") } },
+            confirmButton = { TextButton({ Prefs.setFireproof(site, false); removing = null }) { Text("Remove".t, color = cs.error) } },
+            dismissButton = { TextButton({ removing = null }) { Text("Keep".t) } },
         )
     }
 }
@@ -1368,7 +1379,7 @@ private fun ClearDataDialog(onDone: () -> Unit) {
     val checked = remember { mutableStateListOf(true, true, true, false, false, false) }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Clear browsing data") },
+        title = { Text("Clear browsing data".t) },
         text = {
             Column {
                 labels.forEachIndexed { i, l ->
@@ -1397,9 +1408,9 @@ private fun ClearDataDialog(onDone: () -> Unit) {
                 if (checked[5]) { Browser.closeAll(false, undoable = false); Browser.closeAll(true, undoable = false); Browser.forgetClosed() }
                 Browser.host?.snack("Browsing data cleared")
                 onDone()
-            }) { Text("Clear") }
+            }) { Text("Clear".t) }
         },
-        dismissButton = { TextButton(onDone) { Text("Cancel") } },
+        dismissButton = { TextButton(onDone) { Text("Cancel".t) } },
     )
 }
 
@@ -1407,7 +1418,7 @@ private fun ClearDataDialog(onDone: () -> Unit) {
 internal fun SettingBlock(title: String, index: Int, count: Int, content: @Composable () -> Unit) {
     Surface(shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title.t, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
             content()
         }
@@ -1427,7 +1438,7 @@ internal fun ChoiceGroup(title: String, options: List<String>, selected: Int, en
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text(o, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text(o.t, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -1437,8 +1448,8 @@ internal fun ChoiceGroup(title: String, options: List<String>, selected: Int, en
 internal fun ClickRow(title: String, subtitle: String?, index: Int, count: Int, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title.t, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) Text(subtitle.t, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1448,10 +1459,10 @@ private fun TextRow(title: String, value: String, hint: String, index: Int, coun
     var v by remember { mutableStateOf(value) }
     SettingBlock(title, index, count) {
         OutlinedTextField(
-            v, { v = it }, placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(latchCorner(16.dp)),
+            v, { v = it }, placeholder = { Text(hint.t, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(latchCorner(16.dp)),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onChange(v.trim()) }),
-            trailingIcon = { if (v.trim() != value) TextButton({ onChange(v.trim()) }) { Text("Save") } },
+            trailingIcon = { if (v.trim() != value) TextButton({ onChange(v.trim()) }) { Text("Save".t) } },
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -1473,7 +1484,7 @@ fun HistoryScreen(onBack: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
             item {
                 OutlinedTextField(
-                    query, { query = it }, placeholder = { Text("Search history") }, singleLine = true, shape = CircleShape,
+                    query, { query = it }, placeholder = { Text("Search history".t) }, singleLine = true, shape = CircleShape,
                     leadingIcon = { MIcon(Sym.Search, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
@@ -1521,14 +1532,14 @@ fun HistoryScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            if (items.isEmpty()) item { Text("Nothing here yet.", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+            if (items.isEmpty()) item { Text("Nothing here yet.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
         }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Clear all history?") },
-        confirmButton = { TextButton({ HistoryStore.clear(); confirm = false }) { Text("Clear") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
+        title = { Text("Clear all history?".t) },
+        confirmButton = { TextButton({ HistoryStore.clear(); confirm = false }) { Text("Clear".t) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Cancel".t) } },
     )
 }
 
@@ -1563,8 +1574,7 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(d.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${Downloads.formatBytes(activity, d.size)} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(d.time))}",
+                            Text("${Downloads.formatBytes(activity, d.size)} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(d.time))}",
                                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                             )
                         }
@@ -1573,7 +1583,7 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
                 }
             }
             if (list.isEmpty() && active.isEmpty() && failed.isEmpty()) item {
-                Text("Downloads you start in Latch show up here. Files are saved to your phone's Downloads folder.", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                Text("Downloads you start in Latch show up here. Files are saved to your phone's Downloads folder.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             }
         }
     }
@@ -1617,7 +1627,7 @@ private fun DownloadTaskCard(activity: MainActivity, task: Downloads.Task, modif
                 TextButton(onClick = { if (isPaused) Downloads.resume(activity, task.id) else Downloads.pause(activity, task.id) }) {
                     Text(if (isPaused) "Resume" else "Pause")
                 }
-                TextButton(onClick = { Downloads.cancel(activity, task.id) }) { Text("Cancel") }
+                TextButton(onClick = { Downloads.cancel(activity, task.id) }) { Text("Cancel".t) }
             }
         }
     }
@@ -1637,13 +1647,13 @@ private fun FailedDownloadCard(activity: MainActivity, task: Downloads.Task, mod
                     Text(task.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(task.error ?: "Download failed", style = MaterialTheme.typography.bodySmall, color = cs.error)
                     if (task.outUri != null || task.filePath != null) {
-                        Text("Partial file kept · Retry continues it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Text("Partial file kept · Retry continues it".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (task.canRetry) TextButton(onClick = { Downloads.retry(activity, task.id, task.source) }) { Text("Retry") }
-                TextButton(onClick = { Downloads.dismissFailed(activity, task.id) }) { Text("Remove") }
+                if (task.canRetry) TextButton(onClick = { Downloads.retry(activity, task.id, task.source) }) { Text("Retry".t) }
+                TextButton(onClick = { Downloads.dismissFailed(activity, task.id) }) { Text("Remove".t) }
             }
         }
     }
@@ -1666,14 +1676,12 @@ fun AiProvidersScreen(onBack: () -> Unit) {
     FullScreen("AI providers", onBack) {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
             item {
-                Text(
-                    "Summarize and Browse for me use Pollinations for free by default. Turn on a custom provider to send page text and questions to OpenAI, Google Gemini, Anthropic, OpenRouter, or any OpenAI-compatible endpoint.",
+                Text("Summarize and Browse for me use Pollinations for free by default. Turn on a custom provider to send page text and questions to OpenAI, Google Gemini, Anthropic, OpenRouter, or any OpenAI-compatible endpoint.".t,
                     color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp),
                 )
             }
             item {
-                ToggleRow(
-                    "Use custom provider", custom, 0, 1,
+                ToggleRow("Use custom provider", custom, 0, 1,
                     "Off: Pollinations (free, no account). On: your API key is sent only to the provider you choose below.",
                 ) { on -> custom = on; Prefs.aiCustomEnabled = on }
             }
@@ -1681,8 +1689,7 @@ fun AiProvidersScreen(onBack: () -> Unit) {
             if (!custom) {
                 item {
                     SettingBlock("Pollinations", 0, 1) {
-                        Text(
-                            "Free and open source. No key, no account. It can be rate-limited at busy times.",
+                        Text("Free and open source. No key, no account. It can be rate-limited at busy times.".t,
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         )
                     }
@@ -1702,7 +1709,7 @@ fun AiProvidersScreen(onBack: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Where requests go", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                                    Text("Where requests go".t, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                                     Spacer(Modifier.height(3.dp))
                                     Text(providers[selected].name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -1745,7 +1752,7 @@ fun AiProvidersScreen(onBack: () -> Unit) {
                     OutlinedTextField(
                         value = key,
                         onValueChange = { key = it.trim() },
-                        label = { Text("API key") },
+                        label = { Text("API key".t) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1755,7 +1762,7 @@ fun AiProvidersScreen(onBack: () -> Unit) {
                     OutlinedTextField(
                         value = model,
                         onValueChange = { model = it.trim() },
-                        label = { Text("Model") },
+                        label = { Text("Model".t) },
                         placeholder = { Text(AiSummary.defaultModel(providerId).ifBlank { "model name" }) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1766,8 +1773,8 @@ fun AiProvidersScreen(onBack: () -> Unit) {
                         OutlinedTextField(
                             value = base,
                             onValueChange = { base = it.trim() },
-                            label = { Text("Endpoint") },
-                            placeholder = { Text("https://example.com/v1/chat/completions") },
+                            label = { Text("Endpoint".t) },
+                            placeholder = { Text("https://example.com/v1/chat/completions".t) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         )
@@ -1783,11 +1790,10 @@ fun AiProvidersScreen(onBack: () -> Unit) {
                             Browser.host?.snack("AI provider saved")
                         },
                         modifier = Modifier.padding(top = 12.dp),
-                    ) { Text("Save") }
+                    ) { Text("Save".t) }
                 }
                 item {
-                    Text(
-                        "The key is stored on this phone in Latch's settings and is only sent to the provider you selected. Requests go directly from your device; Latch has no proxy.",
+                    Text("The key is stored on this phone in Latch's settings and is only sent to the provider you selected. Requests go directly from your device; Latch has no proxy.".t,
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(top = 14.dp, start = 8.dp, end = 8.dp),
                     )
@@ -1874,7 +1880,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search addons.mozilla.org") },
+                    placeholder = { Text("Search addons.mozilla.org".t) },
                     singleLine = true,
                     leadingIcon = { MIcon(Sym.Search, null) },
                     trailingIcon = {
@@ -1910,8 +1916,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                 }
             } else {
                 item {
-                    Text(
-                        "Latch runs real Firefox add-ons. Search addons.mozilla.org above, install from the list, or open the site and tap “Add to Firefox”.",
+                    Text("Latch runs real Firefox add-ons. Search addons.mozilla.org above, install from the list, or open the site and tap “Add to Firefox”.".t,
                         color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
@@ -1930,7 +1935,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                         Surface(shape = segmentShape(i, Engine.extensions.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Column(Modifier.padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    MIcon(Sym.Extension, null, tint = cs.primary)
+                                    AddonIcon(md.icon, 28.dp)
                                     Spacer(Modifier.width(14.dp))
                                     Column(Modifier.weight(1f).clickable { installedDetails = e }) {
                                         Text(md.name ?: e.id, style = MaterialTheme.typography.titleMedium)
@@ -1988,7 +1993,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                 }
                 item {
                     FilledTonalButton(onClick = { Browser.newTab("https://addons.mozilla.org/android/"); onBack() }, modifier = Modifier.padding(top = 16.dp)) {
-                        Text("Browse all add-ons")
+                        Text("Browse all add-ons".t)
                     }
                 }
             }
@@ -2011,9 +2016,9 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                     Text("Version ${info.version}" + if (info.users > 0) " · ${compactCount(info.users)} users" else "", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     if (info.rating > 0) Text("★ %.1f (%d reviews)".format(info.rating, info.ratingCount), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
-                    Text("Permissions", style = MaterialTheme.typography.titleSmall)
+                    Text("Permissions".t, style = MaterialTheme.typography.titleSmall)
                     val perms = (info.permissions + info.origins).distinct()
-                    if (perms.isEmpty()) Text("No special permissions listed.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (perms.isEmpty()) Text("No special permissions listed.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     perms.forEach { p ->
                         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
                             MIcon(Sym.Shield, null, Modifier.size(16.dp), tint = cs.primary)
@@ -2026,7 +2031,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                         Text("Optional: " + info.optionalPermissions.joinToString { dev.latch.browser.browser.Addons.permissionLabel(it) }, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("Installed add-ons can read and change what their permissions allow. Only install add-ons you trust.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Installed add-ons can read and change what their permissions allow. Only install add-ons you trust.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             },
             confirmButton = {
@@ -2036,7 +2041,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                     onClick = { details = null; install(info) },
                 ) { Text(if (installed) "Installed" else "Add") }
             },
-            dismissButton = { TextButton(onClick = { details = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { details = null }) { Text("Close".t) } },
         )
     }
 
@@ -2045,6 +2050,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
         val md = ext.metaData
         AlertDialog(
             onDismissRequest = { installedDetails = null },
+            icon = { AddonIcon(md.icon, 32.dp) },
             title = { Text(md.name ?: ext.id) },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -2054,9 +2060,9 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                         Text(desc, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("Permissions", style = MaterialTheme.typography.titleSmall)
+                    Text("Permissions".t, style = MaterialTheme.typography.titleSmall)
                     val perms = (md.requiredPermissions.toList() + md.requiredOrigins.toList()).distinct()
-                    if (perms.isEmpty()) Text("No special permissions.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (perms.isEmpty()) Text("No special permissions.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     perms.forEach { p ->
                         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
                             MIcon(Sym.Shield, null, Modifier.size(16.dp), tint = cs.primary)
@@ -2067,13 +2073,21 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Allow in private tabs", style = MaterialTheme.typography.titleSmall)
-                            Text("Off keeps this add-on out of private tabs and their pages.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Allow in private tabs".t, style = MaterialTheme.typography.titleSmall)
+                            Text("Off keeps this add-on out of private tabs and their pages.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Switch(checked = md.allowedInPrivateBrowsing, onCheckedChange = { on ->
                             Engine.setAllowedInPrivate(ext, on) { Engine.refreshExtensions() }
                         })
                     }
+                    val shown = ext.id !in Prefs.menuHidden.split(',')
+                    Row(
+                        Modifier.fillMaxWidth().clip(CircleShape).toggleable(shown) { on ->
+                            val ids = Prefs.menuHidden.split(',').filter { it.isNotBlank() && it != ext.id }
+                            Prefs.menuHidden = (if (on) ids else ids + ext.id).joinToString(",")
+                        }.heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) { Text("Show in menu".t, Modifier.weight(1f)); Switch(shown, null) }
                     if (updates[ext.id] != null) {
                         Spacer(Modifier.height(12.dp))
                         FilledTonalButton(onClick = {
@@ -2090,14 +2104,18 @@ fun ExtensionsScreen(onBack: () -> Unit) {
             },
             confirmButton = {
                 Row {
-                    if (md.optionsPageUrl != null) TextButton(onClick = { Browser.newTab(md.optionsPageUrl); installedDetails = null; onBack() }) { Text("Options") }
+                    // The add-on's own panel: what its toolbar button opens in a desktop browser.
+                    dev.latch.browser.browser.AddonActions.buttonOf(ext, Browser.current)?.takeIf { it.action.enabled != false }?.let { b ->
+                        TextButton(onClick = { installedDetails = null; onBack(); b.run() }) { Text("Open".t) }
+                    }
+                    if (md.optionsPageUrl != null) TextButton(onClick = { Browser.newTab(md.optionsPageUrl); installedDetails = null; onBack() }) { Text("Options".t) }
                     TextButton(onClick = {
                         Engine.uninstallExtension(ext) { Engine.refreshExtensions() }
                         installedDetails = null
-                    }) { Text("Remove") }
+                    }) { Text("Remove".t) }
                 }
             },
-            dismissButton = { TextButton(onClick = { installedDetails = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { installedDetails = null }) { Text("Close".t) } },
         )
     }
 }
@@ -2134,7 +2152,7 @@ private fun AmoResultRow(
                 if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(8.dp))
-            if (installed) Text("Added", style = MaterialTheme.typography.labelMedium, color = cs.primary)
+            if (installed) Text("Added".t, style = MaterialTheme.typography.labelMedium, color = cs.primary)
             else if (busy) LoadingIndicator(Modifier.size(28.dp))
             else MIcon(Sym.OpenInNew, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
         }
@@ -2205,8 +2223,7 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
             if (!FirefoxSync.signedIn) {
                 item { Spacer(Modifier.height(12.dp)) }
                 item {
-                    Text(
-                        "Sync uses Firefox's encrypted service. Sign-in opens accounts.firefox.com.",
+                    Text("Sync uses Firefox's encrypted service. Sign-in opens accounts.firefox.com.".t,
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -2217,7 +2234,7 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
                         onClick = { FirefoxSync.signIn(); onClose() },
                         enabled = !FirefoxSync.syncing,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Sign in with Mozilla") }
+                    ) { Text("Sign in with Mozilla".t) }
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -2231,7 +2248,7 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
                 item { Spacer(Modifier.height(6.dp)) }
                 item {
                     TextButton(onClick = { onOpenTabs() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Tabs from your other devices")
+                        Text("Tabs from your other devices".t)
                     }
                 }
 
@@ -2248,13 +2265,12 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
                 item { ToggleRow("Passwords", "passwords" in enabled, 2, 3, "The same encrypted password store Firefox uses") { setEngine("passwords", it) } }
 
                 item { Spacer(Modifier.height(16.dp)) }
-                item { TextButton(onClick = { signOut = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out", color = cs.error) } }
+                item { TextButton(onClick = { signOut = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out".t, color = cs.error) } }
             }
 
             item { Spacer(Modifier.height(20.dp)) }
             item {
-                Text(
-                    "Private tabs and Fire-mode data stay on this phone.",
+                Text("Private tabs and Fire-mode data stay on this phone.".t,
                     style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
@@ -2264,12 +2280,12 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
 
     if (signOut) AlertDialog(
         onDismissRequest = { signOut = false },
-        title = { Text("Sign out of Firefox Sync?") },
-        text = { Text("Latch disconnects from your Mozilla account. Local tabs, pins and passwords stay on this phone.") },
+        title = { Text("Sign out of Firefox Sync?".t) },
+        text = { Text("Latch disconnects from your Mozilla account. Local tabs, pins and passwords stay on this phone.".t) },
         confirmButton = {
-            TextButton(onClick = { signOut = false; FirefoxSync.signOut() }) { Text("Sign out") }
+            TextButton(onClick = { signOut = false; FirefoxSync.signOut() }) { Text("Sign out".t) }
         },
-        dismissButton = { TextButton(onClick = { signOut = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { signOut = false }) { Text("Cancel".t) } },
     )
 }
 
@@ -2282,10 +2298,9 @@ fun SyncedTabsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         if (devices.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(40.dp))
-                Text("No tabs from other devices yet", style = MaterialTheme.typography.titleMedium)
+                Text("No tabs from other devices yet".t, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Open Firefox or Zen on desktop with the same Mozilla account, then tap Sync now here.",
+                Text("Open Firefox or Zen on desktop with the same Mozilla account, then tap Sync now here.".t,
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
             }

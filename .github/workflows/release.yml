@@ -44,8 +44,9 @@ jobs:
           chmod +x gradlew
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "No signing keystore configured; building a debug APK."
-            echo "BUILD_TASK=assembleArm64Debug" >> "$GITHUB_ENV"
+            echo "BUILD_TASK=assembleArm64Debug assembleArm32Debug" >> "$GITHUB_ENV"
             echo "APK_PATH=app/build/outputs/apk/arm64/debug/app-arm64-debug.apk" >> "$GITHUB_ENV"
+            echo "APK_PATH32=app/build/outputs/apk/arm32/debug/app-arm32-debug.apk" >> "$GITHUB_ENV"
             exit 0
           fi
           mkdir -p "$HOME/.latch-signing"
@@ -53,14 +54,16 @@ jobs:
           printf 'new.store=%s\nnew.alias=%s\nnew.pass=%s\n' \
             "$HOME/.latch-signing/latch.jks" "$KEY_ALIAS" "${KEY_PASSWORD:-$STORE_PASSWORD}" \
             > "$HOME/.latch-signing/signing.properties"
-          echo "BUILD_TASK=assembleArm64Release" >> "$GITHUB_ENV"
+          echo "BUILD_TASK=assembleArm64Release assembleArm32Release" >> "$GITHUB_ENV"
           echo "APK_PATH=app/build/outputs/apk/arm64/release/app-arm64-release.apk" >> "$GITHUB_ENV"
+          echo "APK_PATH32=app/build/outputs/apk/arm32/release/app-arm32-release.apk" >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
-          ./gradlew --no-daemon "$BUILD_TASK"
+          ./gradlew --no-daemon $BUILD_TASK
           cp "$APK_PATH" "latch-${GITHUB_REF_NAME}-arm64.apk"
-          ls -l "latch-${GITHUB_REF_NAME}-arm64.apk"
+          cp "$APK_PATH32" "latch-${GITHUB_REF_NAME}-armeabi-v7a.apk"
+          ls -l "latch-${GITHUB_REF_NAME}-arm64.apk" "latch-${GITHUB_REF_NAME}-armeabi-v7a.apk"
           # Small machine-readable sidecar: the updater compares versionCode, not just the tag,
           # so a rebuilt tag still reaches people who already have that versionName.
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)

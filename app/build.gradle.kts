@@ -67,6 +67,11 @@ android {
             dimension = "abi"
             ndk { abiFilters += "arm64-v8a" }
         }
+        // 32-bit ARM: Android Go phones can run a 32-bit-only system even on a 64-bit CPU.
+        create("arm32") {
+            dimension = "abi"
+            ndk { abiFilters += "armeabi-v7a" }
+        }
         create("x64") {
             dimension = "abi"
             ndk { abiFilters += "x86_64" }
@@ -119,6 +124,7 @@ android {
 dependencies {
     val gecko = "162.0.20261204170453"
     "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:$gecko")
+    "arm32Implementation"("org.mozilla.geckoview:geckoview-armeabi-v7a:$gecko")
     "x64Implementation"("org.mozilla.geckoview:geckoview-x86_64:$gecko")
 
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

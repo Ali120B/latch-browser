@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.positionInParent
@@ -123,22 +125,46 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
 
         Spacer(Modifier.height(14.dp))
 
-        // ---- Four connected tiles
+        // ---- Quick tiles: four by default; hold one to swap it for another tool, or to use two rows of four.
         val pinned = tab != null && Prefs.isPinned(tab.url)
-        ConnectedRow(
-            listOf(
-                Triple(Sym.FormatListBulleted, "Summarize") { onAction(MenuAction.Summarize) },
-                Triple(if (pinned) "*" + Sym.PushPin else Sym.PushPin, if (pinned) "Unpin" else "Pin") {
-                    tab?.let { t ->
-                        val now = Prefs.togglePin(t.url, t.displayTitle)
-                        Browser.host?.snack(if (now) "Pinned ${t.host}" else "Unpinned ${t.host}")
-                    }
-                },
-                Triple(Sym.FindInPage, "Find") { onAction(MenuAction.Find) },
-                Triple(Sym.Share, "Share") { tab?.let { Browser.host?.share(it.title, it.url) } },
-            ),
-            selected = { it == 1 && pinned }, height = 84.dp, iconSize = 26.dp,
+        val tools = linkedMapOf(
+            "summarize" to QuickTool(Sym.FormatListBulleted, "Summarize".t) { onAction(MenuAction.Summarize) },
+            "pin" to QuickTool(if (pinned) "*" + Sym.PushPin else Sym.PushPin, if (pinned) "Unpin".t else "Pin".t, pinned) {
+                tab?.let { t ->
+                    val now = Prefs.togglePin(t.url, t.displayTitle)
+                    Browser.host?.snack(if (now) "Pinned %s".t(t.host) else "Unpinned %s".t(t.host))
+                }
+            },
+            "find" to QuickTool(Sym.FindInPage, "Find".t) { onAction(MenuAction.Find) },
+            "share" to QuickTool(Sym.Share, "Share".t) { tab?.let { Browser.host?.share(it.title, it.url) } },
+            "translate" to QuickTool(Sym.Translate, "Translate".t) { onAction(MenuAction.Translate) },
+            "desktop" to QuickTool(if (tab?.desktop == true) "*" + Sym.DesktopWindows else Sym.DesktopWindows, "Desktop".t, tab?.desktop == true) { tab?.let { Browser.setDesktop(it, !it.desktop) } },
+            "reader" to QuickTool(if (tab?.reader == true) "*" + Sym.Description else Sym.Description, "Reader".t, tab?.reader == true) { onAction(MenuAction.Reader) },
+            "history" to QuickTool(Sym.History, "History".t) { onAction(MenuAction.History) },
+            "downloads" to QuickTool(Sym.Download, "Downloads".t) { onAction(MenuAction.Downloads) },
+            "addons" to QuickTool(Sym.Extension, "Add-ons".t) { onAction(MenuAction.Extensions) },
+            "settings" to QuickTool(Sym.Settings, "Settings".t) { onAction(MenuAction.Settings) },
+            "site" to QuickTool(Sym.Settings, "Site Settings".t) { onAction(MenuAction.SiteSettings) },
+            "private" to QuickTool(Sym.VisibilityOff, "Private".t) { onAction(MenuAction.PrivateTab) },
+            "home" to QuickTool(Sym.AddToHomeScreen, "Home".t) { onAction(MenuAction.HomeScreen) },
+            "pdf" to QuickTool(Sym.PictureAsPdf, "PDF".t) { onAction(MenuAction.Pdf) },
+            "print" to QuickTool(Sym.Print, "Print".t) { onAction(MenuAction.Print) },
+            "hide" to QuickTool(Sym.Block, "Hide".t) { onAction(MenuAction.Hide) },
+            "duplicate" to QuickTool(Sym.ContentCopy, "Duplicate".t) { onAction(MenuAction.Duplicate) },
+            "reopen" to QuickTool(Sym.History, "Reopen".t) { onAction(MenuAction.Reopen) },
         )
+        val quick = quickToolIds(tools.keys)
+        var editing by remember { mutableIntStateOf(-1) }
+        quick.chunked(4).forEachIndexed { r, ids ->
+            if (r > 0) Spacer(Modifier.height(2.dp))
+            ConnectedRow(
+                ids.map { id -> tools.getValue(id).let { Triple(it.icon, it.label, it.run) } },
+                selected = { tools.getValue(ids[it]).on }, height = 84.dp, iconSize = 26.dp,
+                topRow = r == 0, bottomRow = r == quick.size / 4 - 1,
+                onLongClick = { editing = r * 4 + it },
+            )
+        }
+        if (editing >= 0) QuickToolDialog(tools, quick, editing, onDismiss = { editing = -1 })
 
         Spacer(Modifier.height(6.dp))
 
@@ -151,16 +177,16 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             tab?.offerTranslate == true -> "Available for this page"
             else -> null
         }
-        MenuRow(Sym.Translate, "Translate", translateSub, onClick = { onAction(MenuAction.Translate) })
-        MenuRow(Sym.ZoomOutMap, "Zoom", "${((tab?.zoom ?: 1f) * 100).toInt()}%", onClick = null) {
+        MenuRow(Sym.Translate, "Translate".t, translateSub, onClick = { onAction(MenuAction.Translate) })
+        MenuRow(Sym.ZoomOutMap, "Zoom".t, "${((tab?.zoom ?: 1f) * 100).toInt()}%", onClick = null) {
             IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom + 0.1f) } }, enabled = tab != null) { MIcon(Sym.Add, "Zoom in", Modifier.size(26.dp)) }
             Spacer(Modifier.width(4.dp))
             IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom - 0.1f) } }, enabled = tab != null) { MIcon(Sym.Remove, "Zoom out", Modifier.size(26.dp)) }
         }
-        MenuRow(Sym.DesktopWindows, "Desktop Site", null, onClick = { tab?.let { Browser.setDesktop(it, !it.desktop) } }, checked = tab?.desktop == true, enabled = tab != null) {
+        MenuRow(Sym.DesktopWindows, "Desktop Site".t, null, onClick = { tab?.let { Browser.setDesktop(it, !it.desktop) } }, checked = tab?.desktop == true, enabled = tab != null) {
             Checkbox(checked = tab?.desktop == true, onCheckedChange = null, enabled = tab != null)
         }
-        MenuRow(Sym.Settings, "Site Settings", tab?.let { t ->
+        MenuRow(Sym.Settings, "Site Settings".t, tab?.let { t ->
             buildString {
                 append(if (t.isSecure) "Secure" else "Not secure")
                 if (t.blockedCount > 0) append(" · ${t.blockedCount} trackers blocked")
@@ -188,36 +214,95 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
         // ---- Extra tools: one 2x4 connected grid (outer corners round, the rows meet tight)
         ConnectedRow(
             listOf(
-                Triple(Sym.History, "History") { onAction(MenuAction.History) },
-                Triple(Sym.Download, "Downloads") { onAction(MenuAction.Downloads) },
-                Triple(Sym.Extension, "Add-ons") { onAction(MenuAction.Extensions) },
-                Triple(Sym.Settings, "Settings") { onAction(MenuAction.Settings) },
+                Triple(Sym.History, "History".t) { onAction(MenuAction.History) },
+                Triple(Sym.Download, "Downloads".t) { onAction(MenuAction.Downloads) },
+                Triple(Sym.Extension, "Add-ons".t) { onAction(MenuAction.Extensions) },
+                Triple(Sym.Settings, "Settings".t) { onAction(MenuAction.Settings) },
             ), height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, bottomRow = false,
         )
         Spacer(Modifier.height(2.dp))
         val canInstall = tab?.pwaInstallable == true
         ConnectedRow(
             listOf(
-                Triple(Sym.VisibilityOff, "Private") { onAction(MenuAction.PrivateTab) },
+                Triple(Sym.VisibilityOff, "Private".t) { onAction(MenuAction.PrivateTab) },
                 Triple(Sym.AddToHomeScreen, if (canInstall) "Install app" else "Home") {
                     onAction(if (canInstall) MenuAction.InstallApp else MenuAction.HomeScreen)
                 },
-                Triple(Sym.PictureAsPdf, "PDF") { onAction(MenuAction.Pdf) },
-                Triple(Sym.Print, "Print") { onAction(MenuAction.Print) },
+                Triple(Sym.PictureAsPdf, "PDF".t) { onAction(MenuAction.Pdf) },
+                Triple(Sym.Print, "Print".t) { onAction(MenuAction.Print) },
             ), height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, topRow = false, bottomRow = false,
         )
         Spacer(Modifier.height(2.dp))
         ConnectedRow(
             listOf(
                 Triple(if (tab?.reader == true) "*" + Sym.Description else Sym.Description, "Reader") { onAction(MenuAction.Reader) },
-                Triple(Sym.Block, "Hide") { onAction(MenuAction.Hide) },
-                Triple(Sym.ContentCopy, "Duplicate") { onAction(MenuAction.Duplicate) },
-                Triple(Sym.History, "Reopen") { onAction(MenuAction.Reopen) },
+                Triple(Sym.Block, "Hide".t) { onAction(MenuAction.Hide) },
+                Triple(Sym.ContentCopy, "Duplicate".t) { onAction(MenuAction.Duplicate) },
+                Triple(Sym.History, "Reopen".t) { onAction(MenuAction.Reopen) },
             ),
             selected = { it == 0 && tab?.reader == true }, height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, topRow = false,
         )
+        // ---- Add-on buttons: uBlock Origin's panel and whatever else the installed add-ons offer
+        AddonButtons(tab, onRun = onDismiss)
         Spacer(Modifier.height(8.dp))
     }
+}
+
+private class QuickTool(val icon: String, val label: String, val on: Boolean = false, val run: () -> Unit)
+
+private val DEFAULT_QUICK = listOf("summarize", "pin", "find", "share")
+private val DEFAULT_EXTRA = listOf("translate", "desktop", "reader", "history")
+
+private fun quickToolIds(known: Set<String>): List<String> {
+    val ids = Prefs.quickTools.split(',').filter { it in known }.distinct()
+    return if (ids.size == 4 || ids.size == 8) ids else DEFAULT_QUICK
+}
+
+/** Picks the tool for one quick tile; a tool already elsewhere in the row trades places with it. */
+@Composable
+private fun QuickToolDialog(tools: Map<String, QuickTool>, quick: List<String>, slot: Int, onDismiss: () -> Unit) {
+    val current = quick[slot]
+    fun save(ids: List<String>) { Prefs.quickTools = ids.joinToString(",") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quick tile".t) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                tools.forEach { (id, tool) ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(latchCorner(14.dp))).clickable {
+                            val ids = quick.toMutableList()
+                            val at = ids.indexOf(id)
+                            if (at >= 0) ids[at] = current
+                            ids[slot] = id
+                            save(ids); onDismiss()
+                        }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = id == current, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        MIcon(tool.icon.removePrefix("*"), null, Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(tool.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        if (id in quick && id != current) Text("In use".t, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(latchCorner(14.dp))).toggleable(quick.size == 8) { two ->
+                        save(if (two) quick + DEFAULT_EXTRA.filter { it !in quick }.plus(tools.keys.filter { it !in quick && it !in DEFAULT_EXTRA }).take(4) else quick.take(4))
+                        onDismiss()
+                    }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Two rows of tiles".t, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = quick.size == 8, onCheckedChange = null)
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close".t) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { Prefs.quickTools = ""; onDismiss() }) { Text("Reset".t) } },
+    )
 }
 
 /** A round icon button that also answers to a long press. */

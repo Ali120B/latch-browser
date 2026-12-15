@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -18,10 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
@@ -153,7 +151,7 @@ fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
             Row(Modifier.padding(start = 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 MIcon(Sym.Search, null, tint = cs.onSurfaceVariant)
                 Spacer(Modifier.width(14.dp))
-                Text("Search or type a URL", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("Search or type a URL".t, style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
                 androidx.compose.material3.IconButton(onClick = { activity.voice { Browser.open(it, inNewTab = true) } }) { MIcon(Sym.Mic, "Voice search", tint = cs.onSurfaceVariant) }
             }
         }
@@ -188,8 +186,7 @@ fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
         if (Prefs.homeHN) HackerNewsCard()
         if (Prefs.homeRecent) RecentCard()
 
-        Text(
-            "Weather: Open-Meteo.com (CC BY 4.0) · Places: © OpenStreetMap contributors · Wikipedia (CC BY-SA) · Hacker News API · Engine: Mozilla GeckoView",
+        Text("Weather: Open-Meteo.com (CC BY 4.0) · Places: © OpenStreetMap contributors · Wikipedia (CC BY-SA) · Hacker News API · Engine: Mozilla GeckoView".t,
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.padding(top = 28.dp, bottom = 36.dp),
         )
@@ -268,15 +265,15 @@ private fun WeatherCard(activity: MainActivity) {
         when (val s = state) {
             WeatherState.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
             WeatherState.NeedsLocation -> Column(Modifier.padding(24.dp)) {
-                Text("Local weather", style = MaterialTheme.typography.titleLarge)
-                Text("Allow location to see weather where you are. Location stays on your device and is only sent to Open-Meteo as coordinates.", color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+                Text("Local weather".t, style = MaterialTheme.typography.titleLarge)
+                Text("Allow location to see weather where you are. Location stays on your device and is only sent to Open-Meteo as coordinates.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                 FilledTonalButton(onClick = {
                     activity.requestAndroidPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) { reload++ }
-                }) { MIcon(Sym.LocationOn, null); Spacer(Modifier.width(8.dp)); Text("Use my location") }
+                }) { MIcon(Sym.LocationOn, null); Spacer(Modifier.width(8.dp)); Text("Use my location".t) }
             }
             is WeatherState.Error -> Column(Modifier.padding(24.dp)) {
                 Text(s.msg, color = cs.onSurfaceVariant)
-                FilledTonalButton(onClick = { reload++ }, modifier = Modifier.padding(top = 8.dp)) { Text("Retry") }
+                FilledTonalButton(onClick = { reload++ }, modifier = Modifier.padding(top = 8.dp)) { Text("Retry".t) }
             }
             is WeatherState.Ready -> WeatherBody(s.w)
         }
@@ -534,11 +531,7 @@ fun BlankHome(onSearch: () -> Unit) {
     }
     val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(cs.surface).semantics(mergeDescendants = true) {
-            role = androidx.compose.ui.semantics.Role.Button
-            contentDescription = "Search or type an address"
-            onClick { onSearch(); true }
-        },
+        Modifier.fillMaxSize().background(cs.surface),
         contentAlignment = Alignment.Center,
     ) {
         // The window shrinks when the search sheet's keyboard opens, so a centred logo would slide up with

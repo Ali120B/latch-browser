@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.TextButton
 import dev.latch.browser.data.Prefs
@@ -122,10 +124,10 @@ fun BrowseContent() {
             ) { MIcon(Sym.Bolt, null, tint = cs.onPrimaryContainer) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Browse for me", style = MaterialTheme.typography.titleLarge)
+                Text("Browse for me".t, style = MaterialTheme.typography.titleLarge)
                 Text(query, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            TextButton(onClick = { dev.latch.browser.browser.BrowseForMe.close() }) { Text("Cancel") }
+            TextButton(onClick = { dev.latch.browser.browser.BrowseForMe.close() }) { Text("Cancel".t) }
         }
         Spacer(Modifier.height(18.dp))
         when (state) {
@@ -145,14 +147,14 @@ fun BrowseContent() {
                 Surface(shape = RoundedCornerShape(latchCorner(20.dp)), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(state.message, color = cs.onErrorContainer)
-                        TextButton(onClick = { dev.latch.browser.browser.BrowseForMe.start(query) }) { Text("Try again") }
+                        TextButton(onClick = { dev.latch.browser.browser.BrowseForMe.start(query) }) { Text("Try again".t) }
                     }
                 }
             }
             is dev.latch.browser.browser.BrowseForMe.State.Done -> {
                 Text(state.answer, style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(18.dp))
-                Text("Sources", style = MaterialTheme.typography.titleSmall)
+                Text("Sources".t, style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(6.dp))
                 state.sources.forEachIndexed { i, src ->
                     Surface(
@@ -172,8 +174,7 @@ fun BrowseContent() {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "Written by ${state.model} from the pages above. Check the sources before trusting a number.",
+                Text("Written by ${state.model} from the pages above. Check the sources before trusting a number.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
             }
@@ -233,10 +234,10 @@ fun SummaryContent(tab: Tab) {
         Spacer(Modifier.height(18.dp))
         val s = summary
         when {
-            failed -> Text("This page doesn't have enough readable text to summarize.", color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+            failed -> Text("This page doesn't have enough readable text to summarize.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
             s == null -> Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 LoadingIndicator(Modifier.size(64.dp))
-                Text("Reading the page…", color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+                Text("Reading the page…".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
             }
             else -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -250,15 +251,15 @@ fun SummaryContent(tab: Tab) {
                 if (!tab.private && Prefs.aiSummary == 0) {
                     Surface(shape = RoundedCornerShape(latchCorner(28.dp)), color = cs.tertiaryContainer) {
                         Column(Modifier.padding(18.dp)) {
-                            Text("Get a smarter summary?", style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer)
+                            Text("Get a smarter summary?".t, style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer)
                             Text(
                                 "Latch can send this page's text to Pollinations, a free, open-source AI service, to write a real summary. " +
                                     "No account, and never for private tabs. Change it any time in Settings.",
                                 style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer, modifier = Modifier.padding(top = 6.dp),
                             )
                             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { Prefs.aiSummary = 1 }) { Text("Use AI") }
-                                TextButton(onClick = { Prefs.aiSummary = 2 }) { Text("Keep on-device", color = cs.onTertiaryContainer) }
+                                Button(onClick = { Prefs.aiSummary = 1 }) { Text("Use AI".t) }
+                                TextButton(onClick = { Prefs.aiSummary = 2 }) { Text("Keep on-device".t, color = cs.onTertiaryContainer) }
                             }
                         }
                     }
@@ -272,10 +273,10 @@ fun SummaryContent(tab: Tab) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 MIcon(Sym.Bolt, null, Modifier.size(18.dp), tint = cs.primary)
                                 Spacer(Modifier.width(6.dp))
-                                Text("AI summary", style = MaterialTheme.typography.titleMedium, color = cs.primary)
+                                Text("AI summary".t, style = MaterialTheme.typography.titleMedium, color = cs.primary)
                             }
                             if (a == null) {
-                                Text("Writing the summary…", color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+                                Text("Writing the summary…".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
                                 LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                             } else {
                                 if (a.tldr.isNotBlank()) Text(a.tldr, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
@@ -290,21 +291,21 @@ fun SummaryContent(tab: Tab) {
                         Surface(shape = RoundedCornerShape(latchCorner(20.dp)), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(err, style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { aiRun++ }) { Text("Retry") }
+                                TextButton(onClick = { aiRun++ }) { Text("Retry".t) }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
                     }
                     Surface(shape = RoundedCornerShape(latchCorner(28.dp)), color = cs.surfaceContainerHighest) {
                         Column(Modifier.padding(18.dp)) {
-                            Text("Key sentences", style = MaterialTheme.typography.titleMedium, color = cs.primary)
+                            Text("Key sentences".t, style = MaterialTheme.typography.titleMedium, color = cs.primary)
                             s.bullets.forEach { b -> Bullet(b) }
                         }
                     }
                     if (s.keywords.isNotEmpty()) Topics(s.keywords)
                 }
                 if (s.headings.isNotEmpty()) {
-                    Text("Outline", style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                    Text("Outline".t, style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                     s.headings.take(8).forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
                 }
                 Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -312,9 +313,9 @@ fun SummaryContent(tab: Tab) {
                         val text = shareText() + "\n\n" + tab.url
                         scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Summary", text))) }
                         Browser.host?.snack("Summary copied")
-                    }) { MIcon(Sym.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text("Copy") }
+                    }) { MIcon(Sym.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text("Copy".t) }
                     FilledTonalButton(onClick = { Browser.host?.share(shareText(), tab.url) }) {
-                        MIcon(Sym.Share, null); Spacer(Modifier.width(8.dp)); Text("Share")
+                        MIcon(Sym.Share, null); Spacer(Modifier.width(8.dp)); Text("Share".t)
                     }
                 }
                 Text(
@@ -343,7 +344,7 @@ private fun Bullet(text: String) {
 @Composable
 private fun Topics(topics: List<String>) {
     val cs = MaterialTheme.colorScheme
-    Text("Topics", style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+    Text("Topics".t, style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         topics.forEach { k ->
             Surface(shape = CircleShape, color = cs.secondaryContainer, onClick = { Browser.open(k, inNewTab = true) }) {
@@ -380,15 +381,14 @@ fun TranslateContent(tab: Tab, onDone: () -> Unit) {
     val translated = tab.translation?.requestedTranslationPair != null
     fun name(code: String?) = code?.let { c -> langs.firstOrNull { it.code == c }?.localizedDisplayName ?: Locale.forLanguageTag(c).displayLanguage }
 
-    Text("Translate page", style = MaterialTheme.typography.headlineSmall)
-    Text(
-        "Uses Firefox's on-device translation — the page never leaves your phone. Language models download once.",
+    Text("Translate page".t, style = MaterialTheme.typography.headlineSmall)
+    Text("Uses Firefox's on-device translation — the page never leaves your phone. Language models download once.".t,
         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp, topEnd = 6.dp, bottomEnd = 6.dp), color = cs.surfaceContainerHighest, modifier = Modifier.weight(1f).height(72.dp)) {
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.Center) {
-                Text("From", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Text("From".t, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 Text(name(detected) ?: "Detecting…", style = MaterialTheme.typography.titleMedium, maxLines = 1)
             }
         }
@@ -396,7 +396,7 @@ fun TranslateContent(tab: Tab, onDone: () -> Unit) {
         Box(Modifier.weight(1f)) {
             Surface(onClick = { menu = true }, shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 26.dp, bottomEnd = 26.dp), color = cs.primaryContainer, modifier = Modifier.fillMaxWidth().height(72.dp)) {
                 Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.Center) {
-                    Text("To", style = MaterialTheme.typography.labelMedium, color = cs.onPrimaryContainer)
+                    Text("To".t, style = MaterialTheme.typography.labelMedium, color = cs.onPrimaryContainer)
                     Text(name(target) ?: target, style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer, maxLines = 1)
                 }
             }
@@ -410,7 +410,7 @@ fun TranslateContent(tab: Tab, onDone: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
             ContainedLoadingIndicator(Modifier.size(48.dp))
             Spacer(Modifier.width(14.dp))
-            Text("Translating… (first time downloads the language model)", color = cs.onSurfaceVariant)
+            Text("Translating… (first time downloads the language model)".t, color = cs.onSurfaceVariant)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -426,8 +426,8 @@ fun TranslateContent(tab: Tab, onDone: () -> Unit) {
                 )
             },
             modifier = Modifier.height(56.dp),
-        ) { Text("Translate") }
-        if (translated) OutlinedButton(onClick = { tab.session?.sessionTranslation?.restoreOriginalPage(); onDone() }, modifier = Modifier.height(56.dp)) { Text("Show original") }
+        ) { Text("Translate".t) }
+        if (translated) OutlinedButton(onClick = { tab.session?.sessionTranslation?.restoreOriginalPage(); onDone() }, modifier = Modifier.height(56.dp)) { Text("Show original".t) }
     }
     androidx.compose.material3.TextButton(
         onClick = {
@@ -435,7 +435,7 @@ fun TranslateContent(tab: Tab, onDone: () -> Unit) {
             onDone()
         },
         modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
-    ) { Text("Open with web translator") }
+    ) { Text("Open with web translator".t) }
 }
 
 // ======================================================================= Site settings
@@ -510,7 +510,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
         val mediaHost = Browser.mediaHost(tab.url)
         // Camera/microphone choices only apply to normal tabs; private tabs always ask.
         val media: Map<Int, Boolean> = if (tab.private) emptyMap() else Prefs.mediaPermissionsFor(mediaHost)
-        if (perms.isEmpty() && media.isEmpty()) Text("This site hasn't asked for any permissions.", color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        if (perms.isEmpty() && media.isEmpty()) Text("This site hasn't asked for any permissions.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
         val permRows = perms.size + media.size
         perms.forEachIndexed { i, p ->
             Surface(shape = segmentShape(i, permRows), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
@@ -541,8 +541,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
         if (dev.latch.browser.data.Prefs.forget && !tab.private && site.isNotBlank()) {
             SectionLabel("Fire mode")
             val proof = site in dev.latch.browser.data.Prefs.fireproof
-            ToggleRow(
-                "Fireproof $site", proof, 0, 1,
+            ToggleRow("Fireproof $site", proof, 0, 1,
                 if (proof) "Stays signed in when Latch forgets everything else" else "Will be erased, and signed out, when Latch closes",
             ) { on ->
                 if (on) dev.latch.browser.data.Prefs.setFireproof(site, true)
@@ -557,8 +556,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
             val hidden = dev.latch.browser.data.Prefs.hiddenFor(tab.host)
             val rows = if (hidden.isEmpty()) 1 else 2
             SectionLabel("This site")
-            ToggleRow(
-                "Keep $site awake", dev.latch.browser.data.Prefs.isAwake(site), 0, rows,
+            ToggleRow("Keep $site awake", dev.latch.browser.data.Prefs.isAwake(site), 0, rows,
                 "Its tabs are never put to sleep, so it stays live in the background (chat, music, a dashboard). Uses more memory.",
             ) { on -> dev.latch.browser.data.Prefs.setAwake(site, on) }
             if (hidden.isNotEmpty()) ClickRow(
@@ -590,9 +588,9 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
                     }
                 })
                 onDone()
-            }) { MIcon(Sym.Delete, null); Spacer(Modifier.width(8.dp)); Text("Clear site data") }
+            }) { MIcon(Sym.Delete, null); Spacer(Modifier.width(8.dp)); Text("Clear site data".t) }
             OutlinedButton(onClick = { Browser.newTab("view-source:" + tab.url, tab.private); onDone() }) {
-                MIcon(Sym.Code, null); Spacer(Modifier.width(8.dp)); Text("Source")
+                MIcon(Sym.Code, null); Spacer(Modifier.width(8.dp)); Text("Source".t)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -624,8 +622,8 @@ fun ToggleRow(title: String, checked: Boolean, index: Int, count: Int, subtitle:
     ) {
         Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.38f))
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.38f))
+                Text(title.t, style = MaterialTheme.typography.titleMedium, color = if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.38f))
+                if (subtitle != null) Text(subtitle.t, style = MaterialTheme.typography.bodySmall, color = if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.38f))
             }
             Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
@@ -656,14 +654,14 @@ fun ContextMenuContent(tab: Tab, el: GeckoSession.ContentDelegate.ContextElement
         Spacer(Modifier.height(14.dp))
         val rows = buildList<Triple<String, String, () -> Unit>> {
             if (link != null) {
-                add(Triple(Sym.Tab, "Open in new tab") { Browser.newTab(link, tab.private, parent = tab) })
-                add(Triple(Sym.OpenInNew, "Open in background") {
+                add(Triple(Sym.Tab, "Open in new tab".t) { Browser.newTab(link, tab.private, parent = tab) })
+                add(Triple(Sym.OpenInNew, "Open in background".t) {
                     Browser.newTab(link, tab.private, select = false, parent = tab); Browser.host?.snack("Opened in background")
                 })
-                if (!tab.private) add(Triple(Sym.VisibilityOff, "Open in private tab") { Browser.newTab(link, true) })
-                add(Triple(Sym.Link, "Copy link") { copy(link) })
-                add(Triple(Sym.Share, "Share link") { Browser.host?.share(el.linkText, link) })
-                add(Triple(Sym.Download, "Download link") { Downloads.fetch(Browser.app, link, tab.url, tab.private) })
+                if (!tab.private) add(Triple(Sym.VisibilityOff, "Open in private tab".t) { Browser.newTab(link, true) })
+                add(Triple(Sym.Link, "Copy link".t) { copy(link) })
+                add(Triple(Sym.Share, "Share link".t) { Browser.host?.share(el.linkText, link) })
+                add(Triple(Sym.Download, "Download link".t) { Downloads.fetch(Browser.app, link, tab.url, tab.private) })
             }
             if (src != null && el.type != GeckoSession.ContentDelegate.ContextElement.TYPE_NONE) {
                 val what = when (el.type) { GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE -> "image"; GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO -> "video"; else -> "audio" }
@@ -672,7 +670,7 @@ fun ContextMenuContent(tab: Tab, el: GeckoSession.ContentDelegate.ContextElement
                 add(Triple(Sym.ContentCopy, "Copy $what address") { copy(src) })
                 add(Triple(Sym.Share, "Share $what") { Browser.host?.share(el.altText, src) })
             }
-            if (!el.linkText.isNullOrBlank()) add(Triple(Sym.ContentCopy, "Copy link text") { copy(el.linkText!!) })
+            if (!el.linkText.isNullOrBlank()) add(Triple(Sym.ContentCopy, "Copy link text".t) { copy(el.linkText!!) })
         }
         rows.forEachIndexed { i, (icon, label, action) ->
             Surface(onClick = { action(); onDone() }, shape = segmentShape(i, rows.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
@@ -711,7 +709,7 @@ fun FindBar(tab: Tab, onClose: () -> Unit, modifier: Modifier = Modifier) {
     Surface(shape = CircleShape, color = cs.surfaceContainerHighest, shadowElevation = 6.dp, modifier = modifier.padding(12.dp).fillMaxWidth().height(64.dp)) {
         Row(Modifier.padding(start = 22.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Find in page", color = cs.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                if (query.isEmpty()) Text("Find in page".t, color = cs.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 BasicTextField(
                     query, { query = it }, singleLine = true,
                     textStyle = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface),

@@ -26,6 +26,7 @@ class LatchApp : Application() {
         // Start the engine here, before Android has even created the activity: Gecko loads its libraries on
         // its own thread while the window is being set up, instead of after it.
         Prefs.init(this)
+        Lang.apply(this)
         Updater.init(this)
         Vault.init(this)
         // Restore interrupted downloads and unresolved failures before any UI or notification action can run.

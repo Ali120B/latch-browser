@@ -46,6 +46,7 @@ import java.io.File
 
 class MainActivity : ComponentActivity(), Host {
     companion object {
+        private val LOCK_DELAYS = longArrayOf(0, 60_000, 300_000, 900_000, 1_800_000)
         const val ACTION_WEB_NOTIFICATION = "dev.latch.browser.WEB_NOTIFICATION"
         const val ACTION_OPEN_DOWNLOADS = "dev.latch.browser.OPEN_DOWNLOADS"
         const val ACTION_WIDGET_SEARCH = "dev.latch.browser.WIDGET_SEARCH"
@@ -253,6 +254,11 @@ class MainActivity : ComponentActivity(), Host {
     override fun onStart() {
         super.onStart()
         Browser.onForeground()
+        // The app lock can wait a while after Latch is left before it asks again.
+        if (!locked && leftAt > 0 && Prefs.appLock && !Prefs.profileLockEnabled(Prefs.activeProfileId) &&
+            android.os.SystemClock.elapsedRealtime() - leftAt >= LOCK_DELAYS[Prefs.lockAfter.coerceIn(0, 4)]
+        ) locked = true
+        leftAt = 0
         if (locked && !authInFlight) window.decorView.post { if (locked && !isFinishing) unlock() }
     }
 
@@ -266,10 +272,17 @@ class MainActivity : ComponentActivity(), Host {
             dev.latch.browser.data.SessionStore.flush()
             Downloads.flush()
         }
-        if (Prefs.appLock && !authInFlight && !ownSheetOpen && !isChangingConfigurations) locked = true
+        if (Prefs.appLock && !authInFlight && !ownSheetOpen && !isChangingConfigurations) {
+            // A profile lock is its own, immediate lock; the app lock can be told to wait.
+            val wait = Prefs.lockAfter in 1..4 && !Prefs.profileLockEnabled(Prefs.activeProfileId)
+            if (wait) leftAt = android.os.SystemClock.elapsedRealtime() else locked = true
+        }
         // Backgrounding re-locks the active profile too (same exemptions as the app lock above).
         if (!authInFlight && !ownSheetOpen && !isChangingConfigurations) Prefs.lockProfile(Prefs.activeProfileId)
     }
+
+    /** When Latch was left, for [Prefs.lockAfter]: 0 means "locked already". */
+    private var leftAt = 0L
 
     /**
      * With the app lock on, or while a lock-enabled profile is active, Android 13+ shows a blank card
@@ -277,9 +290,13 @@ class MainActivity : ComponentActivity(), Host {
      */
     fun applyRecentsPrivacy() {
         val hide = Prefs.appLock || Prefs.profileLockEnabled(Prefs.activeProfileId)
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
-        else if (hide) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // The screenshot restriction covers recordings, screen sharing and the Recents card too.
+        if (Prefs.noScreenshots) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+            else if (hide) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     fun canAuthenticate(): Boolean = getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
@@ -406,6 +423,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        Lang.apply(this, newConfig.locales[0])
         if (Engine.isReady) Engine.runtime.configurationChanged(newConfig)
     }
 

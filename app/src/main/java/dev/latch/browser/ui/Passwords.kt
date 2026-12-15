@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -86,7 +88,7 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
                         if (!l.username.isNullOrBlank()) Text(l.username!!, style = MaterialTheme.typography.titleMedium)
                         Text("•".repeat((l.password?.length ?: 8).coerceIn(6, 16)), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.size(8.dp))
-                        Text("Saved passwords are encrypted on this phone and filled in for you next time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Saved passwords are encrypted on this phone and filled in for you next time.".t, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 confirmButton = {
@@ -94,9 +96,9 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
                         Button({ req.r.complete(req.p.confirm(opt)); done(); Browser.host?.snack(if (req.update) "Password updated" else "Password saved") }, Modifier.fillMaxWidth()) {
                             Text(if (req.update) "Update" else "Save")
                         }
-                        TextButton({ req.r.complete(req.p.dismiss()); done() }, Modifier.fillMaxWidth()) { Text("Not now") }
+                        TextButton({ req.r.complete(req.p.dismiss()); done() }, Modifier.fillMaxWidth()) { Text("Not now".t) }
                         if (!req.update) TextButton({ Prefs.setNeverSave(req.host, true); req.r.complete(req.p.dismiss()); done() }, Modifier.fillMaxWidth()) {
-                            Text("Never for this site")
+                            Text("Never for this site".t)
                         }
                     }
                 },
@@ -122,10 +124,10 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
             AlertDialog(
                 onDismissRequest = { req.r.complete(req.p.dismiss()); done() },
                 icon = { MIcon(Sym.Lock, null) },
-                title = { Text("Save this card?") },
+                title = { Text("Save this card?".t) },
                 text = { Text("${Vault.brandOf(c.number.orEmpty())} •••• ${c.number.orEmpty().filter { it.isDigit() }.takeLast(4)}" + expiry(c.expirationMonth, c.expirationYear) + "\n\nStored encrypted on this phone. Latch asks for your fingerprint or screen lock before filling it in.") },
-                confirmButton = { TextButton({ req.r.complete(req.p.confirm(opt)); done() }) { Text("Save") } },
-                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Not now") } },
+                confirmButton = { TextButton({ req.r.complete(req.p.confirm(opt)); done() }) { Text("Save".t) } },
+                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Not now".t) } },
             )
         }
 
@@ -149,10 +151,10 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
             AlertDialog(
                 onDismissRequest = { req.r.complete(req.p.dismiss()); done() },
                 icon = { MIcon(Sym.LocationOn, null) },
-                title = { Text("Save this address?") },
+                title = { Text("Save this address?".t) },
                 text = { Text(a.label + "\n\nLatch can fill it in on forms next time.") },
-                confirmButton = { TextButton({ req.r.complete(req.p.confirm(opt)); done() }) { Text("Save") } },
-                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Not now") } },
+                confirmButton = { TextButton({ req.r.complete(req.p.confirm(opt)); done() }) { Text("Save".t) } },
+                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Not now".t) } },
             )
         }
 
@@ -170,8 +172,8 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
             icon = { MIcon(Sym.Fingerprint, null) },
             title = { Text(if (req.p.isCreate) "Create a passkey for ${req.p.rpId}?" else "Use your ${req.p.rpId} passkey?") },
             text = { Text("${Vault.hostOf(req.p.origin)} says it belongs to ${req.p.rpId} and wants to use the same passkey.") },
-            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Continue") } },
-            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Cancel") } },
+            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Continue".t) } },
+            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Cancel".t) } },
         )
 
         is Req.IdpProvider -> PickList(
@@ -200,13 +202,13 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
                 Column {
                     Text("${req.p.providerDomain} will share your name, email address and profile picture with ${req.p.host}.")
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        req.p.privacyPolicyUrl?.let { u -> TextButton({ Browser.open(u, inNewTab = true) }) { Text("Privacy policy") } }
-                        req.p.termsOfServiceUrl?.let { u -> TextButton({ Browser.open(u, inNewTab = true) }) { Text("Terms") } }
+                        req.p.privacyPolicyUrl?.let { u -> TextButton({ Browser.open(u, inNewTab = true) }) { Text("Privacy policy".t) } }
+                        req.p.termsOfServiceUrl?.let { u -> TextButton({ Browser.open(u, inNewTab = true) }) { Text("Terms".t) } }
                     }
                 }
             },
-            confirmButton = { TextButton({ req.r.complete(req.p.confirm(true)); done() }) { Text("Continue") } },
-            dismissButton = { TextButton({ req.r.complete(req.p.confirm(false)); done() }) { Text("Cancel") } },
+            confirmButton = { TextButton({ req.r.complete(req.p.confirm(true)); done() }) { Text("Continue".t) } },
+            dismissButton = { TextButton({ req.r.complete(req.p.confirm(false)); done() }) { Text("Cancel".t) } },
         )
 
         else -> return false
@@ -237,7 +239,7 @@ private fun <T> PickList(title: String, icon: String, items: List<T>, label: (T)
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+        dismissButton = { TextButton(onCancel) { Text("Cancel".t) } },
     )
 }
 
@@ -319,9 +321,9 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 MIcon(Sym.Lock, null, Modifier.size(48.dp), tint = cs.primary)
                 Spacer(Modifier.size(16.dp))
-                Text("Your passwords are locked", style = MaterialTheme.typography.titleLarge)
+                Text("Your passwords are locked".t, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.size(16.dp))
-                Button({ activity.verifyUser("Show saved passwords") { unlocked = it } }) { Text("Unlock") }
+                Button({ activity.verifyUser("Show saved passwords") { unlocked = it } }) { Text("Unlock".t) }
             }
             return@FullScreen
         }
@@ -334,8 +336,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                 VaultTab.Passwords -> {
                     item { SectionLabel("Latch password manager") }
                     item {
-                        ToggleRow(
-                            "Use Latch's password manager", Prefs.latchPasswords, 0, 5,
+                        ToggleRow("Use Latch's password manager", Prefs.latchPasswords, 0, 5,
                             if (Prefs.latchPasswords) "Turn off to use another app (Bitwarden, 1Password, Proton Pass…) instead"
                             else "Off: your autofill app fills sign-in forms. Passwords saved in Latch stay here",
                         ) { on ->
@@ -356,8 +357,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
 
                     item { SectionLabel("Passkeys & other password managers") }
                     item {
-                        ToggleRow(
-                            "Android autofill in pages", Prefs.systemAutofill, 0, 5,
+                        ToggleRow("Android autofill in pages", Prefs.systemAutofill, 0, 5,
                             "Let your autofill service (Google, Bitwarden, 1Password, Proton Pass, Samsung Pass…) fill sign-in forms",
                         ) { Prefs.systemAutofill = it; Browser.viewEpoch++ }
                     }
@@ -368,8 +368,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                         }
                     }
                     item {
-                        ClickRow(
-                            "Passkeys",
+                        ClickRow("Passkeys",
                             if (Build.VERSION.SDK_INT >= 34) "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…"
                             else "Passkeys come from Google Password Manager on this Android version",
                             2, 5,
@@ -403,13 +402,13 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SectionLabel("Saved (${Vault.logins.size})", Modifier.weight(1f))
                             if (Vault.logins.isNotEmpty()) TextButton({ activity.verifyUser("Export passwords") { ok -> if (ok) activity.exportPasswords(Vault.exportCsv()) } }, Modifier.padding(top = 12.dp)) {
-                                Text("Export")
+                                Text("Export".t)
                             }
                         }
                     }
                     if (Vault.logins.size > 6) item {
                         OutlinedTextField(
-                            query, { query = it }, placeholder = { Text("Search passwords") }, singleLine = true, shape = CircleShape,
+                            query, { query = it }, placeholder = { Text("Search passwords".t) }, singleLine = true, shape = CircleShape,
                             leadingIcon = { MIcon(Sym.Search, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         )
                     }
@@ -429,7 +428,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                         }
                     }
                     if (Vault.logins.isEmpty()) item {
-                        Text("When you sign in to a site, Latch offers to save the password here. You can also import them from another browser or password manager.", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                        Text("When you sign in to a site, Latch offers to save the password here. You can also import them from another browser or password manager.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                     }
                 }
 
@@ -448,7 +447,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                             }
                         }
                     }
-                    if (Vault.cards.isEmpty()) item { Text("Cards you enter on checkout pages can be saved here.", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    if (Vault.cards.isEmpty()) item { Text("Cards you enter on checkout pages can be saved here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
                 }
 
                 VaultTab.Addresses -> {
@@ -466,7 +465,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                             }
                         }
                     }
-                    if (Vault.addresses.isEmpty()) item { Text("Addresses you fill in on forms can be saved here.", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    if (Vault.addresses.isEmpty()) item { Text("Addresses you fill in on forms can be saved here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
                 }
             }
         }
@@ -481,13 +480,13 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { passkeyHelp = false },
             icon = { MIcon(Sym.Password, null) },
-            title = { Text("Passkeys in other apps") },
+            title = { Text("Passkeys in other apps".t) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when {
-                        check == null -> Text("Couldn't read Latch's signature on this phone.")
+                        check == null -> Text("Couldn't read Latch's signature on this phone.".t)
                         check.rotated -> {
-                            Text("This phone still remembers the signing key Latch used before version 1.6.0.")
+                            Text("This phone still remembers the signing key Latch used before version 1.6.0.".t)
                             Text(
                                 "Bitwarden and other password apps check a browser against its oldest key, so they will refuse " +
                                     "passkeys from Latch until Latch is installed fresh: export your passwords (Import or export), " +
@@ -495,7 +494,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                             )
                         }
                         else -> {
-                            Text("Latch's signature on this phone is fine.")
+                            Text("Latch's signature on this phone is fine.".t)
                             Text(
                                 "If Bitwarden says the browser signature doesn't match, it remembers Latch from an older version. " +
                                     "In Bitwarden, open Settings › Autofill › Passkey management › Privileged apps, remove Latch from " +
@@ -503,23 +502,22 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                             )
                         }
                     }
-                    if (check != null) Text(
-                        "Latch's SHA-256 fingerprint:\n${check.current}",
+                    if (check != null) Text("Latch's SHA-256 fingerprint:\n${check.current}",
                         style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = cs.onSurfaceVariant,
                     )
                 }
             },
-            confirmButton = { TextButton({ passkeyHelp = false }) { Text("OK") } },
-            dismissButton = check?.let { c -> { TextButton({ copySecret(activity, "Fingerprint", c.current, sensitive = false) }) { Text("Copy fingerprint") } } },
+            confirmButton = { TextButton({ passkeyHelp = false }) { Text("OK".t) } },
+            dismissButton = check?.let { c -> { TextButton({ copySecret(activity, "Fingerprint", c.current, sensitive = false) }) { Text("Copy fingerprint".t) } } },
         )
     }
 
     if (neverDialog) AlertDialog(
         onDismissRequest = { neverDialog = false },
-        title = { Text("Never saved") },
+        title = { Text("Never saved".t) },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                if (Prefs.neverSave.isEmpty()) Text("Sites where you tap “Never for this site” show up here.")
+                if (Prefs.neverSave.isEmpty()) Text("Sites where you tap “Never for this site” show up here.".t)
                 Prefs.neverSave.toList().forEach { site ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(site, Modifier.weight(1f))
@@ -528,7 +526,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ neverDialog = false }) { Text("Done") } },
+        confirmButton = { TextButton({ neverDialog = false }) { Text("Done".t) } },
     )
 }
 
@@ -549,13 +547,13 @@ private fun LoginDialog(login: Vault.Login?, onDismiss: () -> Unit, onOpenSite: 
         title = { Text(login?.host ?: "Add password") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (login == null) OutlinedTextField(site, { site = it }, label = { Text("Website") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                if (login == null) OutlinedTextField(site, { site = it }, label = { Text("Website".t) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(
-                    user, { user = it }, label = { Text("Username") }, singleLine = true,
+                    user, { user = it }, label = { Text("Username".t) }, singleLine = true,
                     trailingIcon = { if (user.isNotEmpty()) IconButton(onClick = { copySecret(ctx, "Username", user, false) }) { MIcon(Sym.ContentCopy, "Copy username") } },
                 )
                 OutlinedTextField(
-                    pass, { pass = it }, label = { Text("Password") }, singleLine = true,
+                    pass, { pass = it }, label = { Text("Password".t) }, singleLine = true,
                     visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -567,9 +565,9 @@ private fun LoginDialog(login: Vault.Login?, onDismiss: () -> Unit, onOpenSite: 
                     },
                 )
                 if (login != null) Row {
-                    TextButton(onOpenSite) { Text("Open site") }
+                    TextButton(onOpenSite) { Text("Open site".t) }
                     Spacer(Modifier.weight(1f))
-                    TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ confirmDelete = true }) { Text("Delete".t, color = MaterialTheme.colorScheme.error) }
                 }
             }
         },
@@ -577,16 +575,16 @@ private fun LoginDialog(login: Vault.Login?, onDismiss: () -> Unit, onOpenSite: 
             TextButton(enabled = origin != null && pass.isNotEmpty(), onClick = {
                 Vault.upsertLogin(origin ?: return@TextButton, user, pass, login?.formActionOrigin, login?.httpRealm, login?.guid)
                 onDismiss()
-            }) { Text("Save") }
+            }) { Text("Save".t) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel".t) } },
     )
     if (confirmDelete && login != null) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this password?") },
+        title = { Text("Delete this password?".t) },
         text = { Text("${login.username.ifBlank { "(no username)" }} on ${login.host}") },
-        confirmButton = { TextButton({ Vault.deleteLogin(login.guid); confirmDelete = false; onDismiss() }) { Text("Delete") } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({ Vault.deleteLogin(login.guid); confirmDelete = false; onDismiss() }) { Text("Delete".t) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel".t) } },
     )
 }
 
@@ -600,14 +598,14 @@ private fun CardDialog(onDismiss: () -> Unit) {
     val ok = digits.length in 12..19 && month.toIntOrNull() in 1..12 && (year.toIntOrNull() ?: 0) > 0
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add card") },
+        title = { Text("Add card".t) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(number, { number = it }, label = { Text("Card number") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(name, { name = it }, label = { Text("Name on card") }, singleLine = true)
+                OutlinedTextField(number, { number = it }, label = { Text("Card number".t) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(name, { name = it }, label = { Text("Name on card".t) }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(month, { month = it.take(2) }, label = { Text("MM") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(year, { year = it.take(4) }, label = { Text("YYYY") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(month, { month = it.take(2) }, label = { Text("MM".t) }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(year, { year = it.take(4) }, label = { Text("YYYY".t) }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
             }
         },
@@ -615,9 +613,9 @@ private fun CardDialog(onDismiss: () -> Unit) {
             TextButton(enabled = ok, onClick = {
                 val y = if (year.length == 2) "20$year" else year
                 Vault.upsertCard(name.trim(), digits, month.toInt().toString(), y); onDismiss()
-            }) { Text("Save") }
+            }) { Text("Save".t) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel".t) } },
     )
 }
 
@@ -646,9 +644,9 @@ private fun AddressDialog(a: Vault.Address, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = values.value.values.any { it.isNotBlank() }, onClick = {
                 Vault.upsertAddress(a.fields + values.value, a.guid.ifBlank { null }); onDismiss()
-            }) { Text("Save") }
+            }) { Text("Save".t) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel".t) } },
     )
 }
 

@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -97,7 +99,9 @@ import kotlin.math.roundToInt
 fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var privateMode by rememberSaveable { mutableStateOf(Browser.current?.private == true) }
-    var grid by rememberSaveable { mutableStateOf(false) }
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    // Remembered between visits; until the user picks one, tablets get the grid and phones the cards.
+    val grid = when (Prefs.tabView) { 1 -> false; 2 -> true; else -> screenW >= 600 }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var newSpace by remember { mutableStateOf(false) }
@@ -149,7 +153,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                 androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 androidx.compose.material3.OutlinedTextField(
-                    query, { query = it }, placeholder = { Text("Search open tabs") }, singleLine = true, shape = CircleShape,
+                    query, { query = it }, placeholder = { Text("Search open tabs".t) }, singleLine = true, shape = CircleShape,
                     leadingIcon = { MIcon(Sym.Search, null) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).focusRequester(focus),
                 )
@@ -174,7 +178,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                     }
                 } else if (grid || searching) {
                     LazyVerticalGrid(
-                        GridCells.Adaptive(160.dp), contentPadding = PaddingValues(16.dp),
+                        GridCells.Adaptive(160.dp), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         items(list, key = { it.id }) { t ->
@@ -215,7 +219,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                     }
                     HorizontalPager(
                         state = pager,
-                        contentPadding = PaddingValues(horizontal = 64.dp),
+                        contentPadding = PaddingValues(horizontal = maxOf(64, (screenW - 480) / 2).dp),
                         pageSpacing = 14.dp,
                         modifier = Modifier.fillMaxSize(),
                         key = { list[it].id },
@@ -267,7 +271,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    IconButton(onClick = { grid = !grid }, modifier = Modifier.size(56.dp)) {
+                    IconButton(onClick = { Prefs.tabView = if (grid) 1 else 2 }, modifier = Modifier.size(56.dp)) {
                         MIcon(if (grid) Sym.ViewCarousel else Sym.GridView, if (grid) "Card view" else "Grid view", Modifier.size(28.dp))
                     }
                 }
@@ -280,7 +284,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                         onClick = {
                             Browser.closeAll(privateMode)
                         },
-                    ) { Text("Clear", style = MaterialTheme.typography.titleMedium) }
+                    ) { Text("Clear".t, style = MaterialTheme.typography.titleMedium) }
                 }
             }
         }
@@ -302,10 +306,10 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     moveTab?.let { t ->
         AlertDialog(
             onDismissRequest = { moveTab = null },
-            title = { Text("Move tab to…") },
+            title = { Text("Move tab to…".t) },
             text = {
                 Column {
-                    TextButton(onClick = { t.space = 0L; Browser.save(); moveTab = null }) { Text("No space") }
+                    TextButton(onClick = { t.space = 0L; Browser.save(); moveTab = null }) { Text("No space".t) }
                     Prefs.spaces.forEach { sp ->
                         TextButton(onClick = { t.space = sp.id; Browser.save(); moveTab = null }) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(SpaceColor(sp.color)))
@@ -315,7 +319,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { moveTab = null }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { moveTab = null }) { Text("Done".t) } },
         )
     }
 }
@@ -350,7 +354,7 @@ private fun SpaceRow(
                 modifier = Modifier.size(44.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("All", style = MaterialTheme.typography.labelMedium, color = if (active == 0L) cs.onPrimaryContainer else cs.onSurfaceVariant)
+                    Text("All".t, style = MaterialTheme.typography.labelMedium, color = if (active == 0L) cs.onPrimaryContainer else cs.onSurfaceVariant)
                 }
             }
         }
@@ -422,7 +426,7 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("SPACE PREVIEW", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                            Text("SPACE PREVIEW".t, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 name.ifBlank { "Your space" },
@@ -430,21 +434,21 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text("Tap icon to choose emoji", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Tap icon to choose emoji".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
-                        if (emoji.isNotBlank()) TextButton(onClick = { emoji = "" }) { Text("Clear") }
+                        if (emoji.isNotBlank()) TextButton(onClick = { emoji = "" }) { Text("Clear".t) }
                     }
                 }
                 OutlinedTextField(
                     value = name, onValueChange = { if (it.length <= 24) name = it },
-                    label = { Text("Name") }, placeholder = { Text("Work, Recipes…") }, singleLine = true,
+                    label = { Text("Name".t) }, placeholder = { Text("Work, Recipes…".t) }, singleLine = true,
                     shape = RoundedCornerShape(latchCorner(18.dp)),
                     supportingText = { Text("${name.length}/24", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("COLOR", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        Text("COLOR".t, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
                         Text(SpaceColorNames[color], style = MaterialTheme.typography.labelMedium, color = cs.primary)
                     }
@@ -463,8 +467,7 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
                     }
                 }
                 Surface(shape = RoundedCornerShape(latchCorner(16.dp)), color = cs.surfaceContainerLow) {
-                    Text(
-                        "Spaces stay on this phone. Their tabs and pins are not synced.",
+                    Text("Spaces stay on this phone. Their tabs and pins are not synced.".t,
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -475,8 +478,8 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
         confirmButton = { TextButton(onClick = { onSave(name, color, emoji) }) { Text(if (editing == null) "Create" else "Save") } },
         dismissButton = {
             Row {
-                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = cs.error) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete".t, color = cs.error) }
+                TextButton(onClick = onDismiss) { Text("Cancel".t) }
             }
         },
     )
@@ -511,7 +514,7 @@ private fun EmojiPickerDialog(initial: String, onDismiss: () -> Unit, onPick: (S
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Space icon") },
+        title = { Text("Space icon".t) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
@@ -528,24 +531,23 @@ private fun EmojiPickerDialog(initial: String, onDismiss: () -> Unit, onPick: (S
                 OutlinedTextField(
                     value = typed,
                     onValueChange = { typed = firstGrapheme(it) },
-                    label = { Text("Emoji") },
-                    placeholder = { Text("Tap the emoji key on your keyboard") },
+                    label = { Text("Emoji".t) },
+                    placeholder = { Text("Tap the emoji key on your keyboard".t) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (typed.isNotBlank()) onPick(typed.trim()) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Use the emoji key on your keyboard, or type/paste one.",
+                Text("Use the emoji key on your keyboard, or type/paste one.".t,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
         confirmButton = {
-            TextButton(enabled = typed.isNotBlank(), onClick = { onPick(typed.trim()) }) { Text("Use") }
+            TextButton(enabled = typed.isNotBlank(), onClick = { onPick(typed.trim()) }) { Text("Use".t) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel".t) } },
     )
 }
 

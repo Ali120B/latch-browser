@@ -204,7 +204,7 @@ Tap **Update now**: it reads the release's `latch-update.json`, compares both `v
 
 ## Compatibility
 
-Android 8.0 (API 26) and up. The `latch-<version>-arm64.apk` release targets **arm64** (every modern phone); an **x86_64** build is provided for emulators.
+Android 8.0 (API 26) and up. The `latch-<version>-arm64.apk` release targets **arm64** (most phones). Phones whose Android is 32-bit, such as many Android Go phones, need `latch-<version>-armeabi-v7a.apk`; an **x86_64** build is provided for emulators.
 
 ## Build
 

@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,15 +78,15 @@ fun PromptHost() {
             onDismissRequest = { req.r.complete(req.p.dismiss()); done() },
             title = req.p.title?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
             text = { Text(req.p.message ?: "") },
-            confirmButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("OK") } },
+            confirmButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("OK".t) } },
         )
 
         is Req.Button -> AlertDialog(
             onDismissRequest = { req.r.complete(req.p.dismiss()); done() },
             title = req.p.title?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
             text = { Text(req.p.message ?: "") },
-            confirmButton = { TextButton({ req.r.complete(req.p.confirm(PromptDelegate.ButtonPrompt.Type.POSITIVE)); done() }) { Text("OK") } },
-            dismissButton = { TextButton({ req.r.complete(req.p.confirm(PromptDelegate.ButtonPrompt.Type.NEGATIVE)); done() }) { Text("Cancel") } },
+            confirmButton = { TextButton({ req.r.complete(req.p.confirm(PromptDelegate.ButtonPrompt.Type.POSITIVE)); done() }) { Text("OK".t) } },
+            dismissButton = { TextButton({ req.r.complete(req.p.confirm(PromptDelegate.ButtonPrompt.Type.NEGATIVE)); done() }) { Text("Cancel".t) } },
         )
 
         is Req.Text -> {
@@ -93,8 +95,8 @@ fun PromptHost() {
                 onDismissRequest = { req.r.complete(req.p.dismiss()); done() },
                 title = req.p.title?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
                 text = { Column { Text(req.p.message ?: ""); Spacer(Modifier.size(12.dp)); OutlinedTextField(v, { v = it }, singleLine = true) } },
-                confirmButton = { TextButton({ req.r.complete(req.p.confirm(v)); done() }) { Text("OK") } },
-                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Cancel") } },
+                confirmButton = { TextButton({ req.r.complete(req.p.confirm(v)); done() }) { Text("OK".t) } },
+                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Cancel".t) } },
             )
         }
 
@@ -109,15 +111,15 @@ fun PromptHost() {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(req.p.message ?: "")
-                        if (!onlyPass) OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true)
+                        if (!onlyPass) OutlinedTextField(user, { user = it }, label = { Text("Username".t) }, singleLine = true)
                         OutlinedTextField(
-                            pass, { pass = it }, label = { Text("Password") }, singleLine = true,
+                            pass, { pass = it }, label = { Text("Password".t) }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
                     }
                 },
-                confirmButton = { TextButton({ req.r.complete(if (onlyPass) req.p.confirm(pass) else req.p.confirm(user, pass)); done() }) { Text("Sign in") } },
-                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Cancel") } },
+                confirmButton = { TextButton({ req.r.complete(if (onlyPass) req.p.confirm(pass) else req.p.confirm(user, pass)); done() }) { Text("Sign in".t) } },
+                dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Cancel".t) } },
             )
         }
 
@@ -128,26 +130,26 @@ fun PromptHost() {
         is Req.Popup -> AlertDialog(
             onDismissRequest = { req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() },
             icon = { MIcon(Sym.OpenInBrowser, null) },
-            title = { Text("Open pop-up?") },
+            title = { Text("Open pop-up?".t) },
             text = { Text("This site wants to open a pop-up window:\n${req.p.targetUri ?: ""}") },
-            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Allow") } },
-            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Block") } },
+            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Allow".t) } },
+            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Block".t) } },
         )
 
         is Req.BeforeUnload -> AlertDialog(
             onDismissRequest = { req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() },
-            title = { Text("Leave page?") },
-            text = { Text("Changes you made may not be saved.") },
-            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Leave") } },
-            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Stay") } },
+            title = { Text("Leave page?".t) },
+            text = { Text("Changes you made may not be saved.".t) },
+            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Leave".t) } },
+            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Stay".t) } },
         )
 
         is Req.Repost -> AlertDialog(
             onDismissRequest = { req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() },
-            title = { Text("Resend data?") },
-            text = { Text("This page needs to resend information you entered earlier (like a payment or form).") },
-            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Resend") } },
-            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Cancel") } },
+            title = { Text("Resend data?".t) },
+            text = { Text("This page needs to resend information you entered earlier (like a payment or form).".t) },
+            confirmButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.ALLOW)); done() }) { Text("Resend".t) } },
+            dismissButton = { TextButton({ req.r.complete(req.p.confirm(AllowOrDeny.DENY)); done() }) { Text("Cancel".t) } },
         )
 
         is Req.Permission -> {
@@ -181,7 +183,7 @@ fun PromptHost() {
             title = { Text(req.title) },
             text = { Text(req.message) },
             confirmButton = { TextButton({ req.action(); done() }) { Text(req.confirm) } },
-            dismissButton = { TextButton(done) { Text("Cancel") } },
+            dismissButton = { TextButton(done) { Text("Cancel".t) } },
         )
 
         is Req.Fireproof -> {
@@ -199,8 +201,8 @@ fun PromptHost() {
                 },
                 confirmButton = {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                        androidx.compose.material3.Button({ req.sites.forEach { Prefs.setFireproof(it, true) }; done() }, Modifier.fillMaxWidth()) { Text("Fireproof") }
-                        TextButton(done, Modifier.fillMaxWidth()) { Text("Not now") }
+                        androidx.compose.material3.Button({ req.sites.forEach { Prefs.setFireproof(it, true) }; done() }, Modifier.fillMaxWidth()) { Text("Fireproof".t) }
+                        TextButton(done, Modifier.fillMaxWidth()) { Text("Not now".t) }
                         TextButton({ req.sites.forEach { Prefs.neverFireproof(it) }; done() }, Modifier.fillMaxWidth()) {
                             Text(if (one) "Don't ask again for this site" else "Don't ask again for these sites")
                         }
@@ -221,9 +223,9 @@ private fun PermissionDialog(icon: String, host: String, what: String, onAllow: 
         onDismissRequest = onDeny,
         icon = { MIcon(icon, null) },
         title = { Text("Allow $host to $what?") },
-        text = { Text("You can change this anytime in Site Settings.") },
-        confirmButton = { TextButton(onAllow) { Text("Allow") } },
-        dismissButton = { TextButton(onDeny) { Text("Block") } },
+        text = { Text("You can change this anytime in Site Settings.".t) },
+        confirmButton = { TextButton(onAllow) { Text("Allow".t) } },
+        dismissButton = { TextButton(onDeny) { Text("Block".t) } },
         properties = DialogProperties(dismissOnClickOutside = false),
     )
 }
@@ -270,9 +272,9 @@ private fun ChoiceDialog(req: Req.Choice, done: () -> Unit) {
             }
         },
         confirmButton = {
-            if (multiple) TextButton({ req.r.complete(p.confirm(selected.toTypedArray())); done() }) { Text("OK") }
+            if (multiple) TextButton({ req.r.complete(p.confirm(selected.toTypedArray())); done() }) { Text("OK".t) }
         },
-        dismissButton = { TextButton({ req.r.complete(p.dismiss()); done() }) { Text("Cancel") } },
+        dismissButton = { TextButton({ req.r.complete(p.dismiss()); done() }) { Text("Cancel".t) } },
     )
 }
 
@@ -286,7 +288,7 @@ private fun ColorDialog(req: Req.ColorPick, done: () -> Unit) {
     var hex by remember(req) { mutableStateOf(req.p.defaultValue ?: "#000000") }
     AlertDialog(
         onDismissRequest = { req.r.complete(req.p.dismiss()); done() },
-        title = { Text("Pick a color") },
+        title = { Text("Pick a color".t) },
         text = {
             Column {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,11 +302,11 @@ private fun ColorDialog(req: Req.ColorPick, done: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.size(14.dp))
-                OutlinedTextField(hex, { hex = it }, label = { Text("Hex") }, singleLine = true)
+                OutlinedTextField(hex, { hex = it }, label = { Text("Hex".t) }, singleLine = true)
             }
         },
-        confirmButton = { TextButton({ req.r.complete(req.p.confirm(hex)); done() }) { Text("OK") } },
-        dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Cancel") } },
+        confirmButton = { TextButton({ req.r.complete(req.p.confirm(hex)); done() }) { Text("OK".t) } },
+        dismissButton = { TextButton({ req.r.complete(req.p.dismiss()); done() }) { Text("Cancel".t) } },
     )
 }
 
@@ -356,8 +358,8 @@ private fun DateTimeDialog(req: Req.DateTime, done: () -> Unit) {
             },
             dismissButton = {
                 Row {
-                    TextButton({ req.r.complete(p.confirm("")); done() }) { Text("Clear") }
-                    TextButton(cancel) { Text("Cancel") }
+                    TextButton({ req.r.complete(p.confirm("")); done() }) { Text("Clear".t) }
+                    TextButton(cancel) { Text("Cancel".t) }
                 }
             },
         ) { DatePicker(dateState) }
@@ -365,8 +367,8 @@ private fun DateTimeDialog(req: Req.DateTime, done: () -> Unit) {
         AlertDialog(
             onDismissRequest = cancel,
             text = { TimePicker(timeState) },
-            confirmButton = { TextButton({ finish(date, LocalTime.of(timeState.hour, timeState.minute)) }) { Text("OK") } },
-            dismissButton = { TextButton(cancel) { Text("Cancel") } },
+            confirmButton = { TextButton({ finish(date, LocalTime.of(timeState.hour, timeState.minute)) }) { Text("OK".t) } },
+            dismissButton = { TextButton(cancel) { Text("Cancel".t) } },
         )
     }
 }

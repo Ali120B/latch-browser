@@ -1,5 +1,7 @@
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -62,14 +64,13 @@ fun LockScreen(onUnlock: () -> Unit, onLeave: () -> Unit) {
                 Box(contentAlignment = Alignment.Center) { MIcon(Sym.Fingerprint, "Unlock", Modifier.size(60.dp), tint = cs.onPrimaryContainer) }
             }
             Spacer(Modifier.height(28.dp))
-            Text("Latch is locked", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
+            Text("Latch is locked".t, style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Use your fingerprint, face or screen lock to open your tabs.",
+            Text("Use your fingerprint, face or screen lock to open your tabs.".t,
                 style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(28.dp))
-            Button(onClick = onUnlock) { Text("Unlock") }
+            Button(onClick = onUnlock) { Text("Unlock".t) }
         }
     }
 }
@@ -125,18 +126,17 @@ fun ProfileLockScreen(activity: MainActivity, onLeave: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Text("$name is locked", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
+            Text("%s is locked".t(name), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
             if (method == 1) {
-                Text(
-                    "Enter your profile PIN to open this profile.",
+                Text("Enter your profile PIN to open this profile.".t,
                     style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(20.dp))
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it; pinError = null },
-                    label = { Text("Profile PIN") },
+                    label = { Text("Profile PIN".t) },
                     singleLine = true,
                     isError = pinError != null,
                     supportingText = { pinError?.let { Text(it, color = cs.error) } },
@@ -146,17 +146,16 @@ fun ProfileLockScreen(activity: MainActivity, onLeave: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(0.85f),
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { pinUnlock() }, enabled = pin.isNotEmpty()) { Text("Unlock") }
+                Button(onClick = { pinUnlock() }, enabled = pin.isNotEmpty()) { Text("Unlock".t) }
                 if (activity.canAuthenticate()) {
                     TextButton(onClick = {
                         activity.authenticate("Remove profile PIN") { ok ->
                             if (ok) Prefs.clearProfileLock(profileId)
                         }
-                    }) { Text("Forgot your PIN? Remove the lock with your device unlock") }
+                    }) { Text("Forgot your PIN? Remove the lock with your device unlock".t) }
                 }
             } else {
-                Text(
-                    "Use your fingerprint, face or screen lock to open this profile.",
+                Text("Use your fingerprint, face or screen lock to open this profile.".t,
                     style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(28.dp))
@@ -166,7 +165,7 @@ fun ProfileLockScreen(activity: MainActivity, onLeave: () -> Unit) {
             val others = (listOf("default") + Prefs.profiles.map { it.id }).filter { it != profileId }
             if (others.isNotEmpty()) {
                 Spacer(Modifier.height(36.dp))
-                Text("Use another profile", style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant)
+                Text("Use another profile".t, style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 others.forEach { otherId ->
                     val otherName = Prefs.profileName(otherId)
@@ -192,7 +191,7 @@ fun ProfileLockScreen(activity: MainActivity, onLeave: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onLeave) { Text("Leave Latch") }
+            TextButton(onClick = onLeave) { Text("Leave Latch".t) }
         }
     }
 }
@@ -211,9 +210,9 @@ fun BurnScreen() {
                 contentAlignment = Alignment.Center,
             ) { MIcon("*" + Sym.Fire, null, Modifier.size(60.dp), tint = cs.onTertiaryContainer) }
             Spacer(Modifier.height(28.dp))
-            Text("Starting fresh", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
+            Text("Starting fresh".t, style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
-            Text("Erasing your last session", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            Text("Erasing your last session".t, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
         }
     }
 }

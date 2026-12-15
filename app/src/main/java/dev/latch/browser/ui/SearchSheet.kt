@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.Build
@@ -185,9 +187,9 @@ fun SearchSheetContent(
                 if (known.isNotEmpty()) go(known) else scope.launch { readClip()?.let { go(it) } ?: run { clip = null } }
             })
         }
-        Text("Pinned", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 26.dp, bottom = 14.dp))
+        Text("Pinned".t, style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 26.dp, bottom = 14.dp))
         if (Prefs.pins.isEmpty()) {
-            Text("Pin sites from the menu to see them here.", color = cs.onSurfaceVariant, modifier = Modifier.padding(6.dp))
+            Text("Pin sites from the menu to see them here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(6.dp))
         } else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 8.dp)) {
             items(Prefs.pins, key = { it.url }) { pin ->
                 val host = android.net.Uri.parse(pin.url).host?.removePrefix("www.") ?: pin.url
@@ -270,8 +272,7 @@ private fun SuggestionRow(
                 color = cs.tertiaryContainer,
                 contentColor = cs.onTertiaryContainer,
             ) {
-                Text(
-                    "Browse for me",
+                Text("Browse for me".t,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

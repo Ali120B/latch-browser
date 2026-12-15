@@ -194,8 +194,9 @@ object Updater {
     }
 
     /**
-     * The APK built for this device's CPU. Releases ship Latch.apk (arm64) and Latch-x86_64.apk;
-     * Latch-<abi>.apk is also recognised in case more builds are added later.
+     * The APK built for this device's CPU. Releases ship Latch-<tag>-arm64.apk,
+     * Latch-<tag>-armeabi-v7a.apk (32-bit Android Go phones) and -x86_64 for emulators;
+     * any Latch-<abi>.apk is recognised in case more builds are added later.
      */
     private fun pickAsset(apks: List<JSONObject>): JSONObject? {
         fun named(n: String) = apks.firstOrNull { it.getString("name").equals(n, ignoreCase = true) }

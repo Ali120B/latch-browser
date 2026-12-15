@@ -2,6 +2,8 @@
 
 package dev.latch.browser.ui
 
+import dev.latch.browser.t
+
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -18,6 +20,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -358,6 +361,7 @@ fun ConnectedTile(
     container: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     topRow: Boolean = true,
     bottomRow: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -382,14 +386,20 @@ fun ConnectedTile(
         }
     }
     val cs = MaterialTheme.colorScheme
-    Surface(
+    val tileColor = if (selected) cs.primaryContainer else container
+    val tileContent = if (selected) cs.onPrimaryContainer else cs.onSurface
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val holdable = if (onLongClick == null) Modifier else Modifier.clip(shape).combinedClickable(
+        interactionSource = interaction, indication = androidx.compose.material3.ripple(),
         onClick = onClick,
-        shape = shape,
-        color = if (selected) cs.primaryContainer else container,
-        contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
-        interactionSource = interaction,
-        modifier = modifier.height(height),
-    ) {
+        onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick() },
+    )
+    val tile: @Composable (@Composable () -> Unit) -> Unit = { body ->
+        if (onLongClick == null) Surface(onClick = onClick, shape = shape, color = tileColor, contentColor = tileContent, interactionSource = interaction, modifier = modifier.height(height)) { body() }
+        else Surface(shape = shape, color = tileColor, contentColor = tileContent, modifier = modifier.height(height).then(holdable)) { body() }
+    }
+    tile {
         val compact = height < 76.dp
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             MIcon(icon, null, Modifier.size(iconSize))
@@ -411,10 +421,11 @@ fun ConnectedTile(
 fun ConnectedRow(
     items: List<Triple<String, String, () -> Unit>>, modifier: Modifier = Modifier, height: Dp = 84.dp, selected: (Int) -> Boolean = { false },
     iconSize: Dp = 24.dp, container: Color = MaterialTheme.colorScheme.surfaceContainerHighest, topRow: Boolean = true, bottomRow: Boolean = true,
+    onLongClick: ((Int) -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         items.forEachIndexed { i, (icon, label, action) ->
-            ConnectedTile(i, items.size, icon, label, action, Modifier.weight(1f), selected(i), height, iconSize, container, topRow, bottomRow)
+            ConnectedTile(i, items.size, icon, label, action, Modifier.weight(1f), selected(i), height, iconSize, container, topRow, bottomRow, onLongClick?.let { f -> { f(i) } })
         }
     }
 }
@@ -442,7 +453,7 @@ fun segmentShape(index: Int, count: Int): Shape {
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        text.t, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = modifier.padding(start = 8.dp, top = 22.dp, bottom = 10.dp).semantics { heading() }
     )
 }
