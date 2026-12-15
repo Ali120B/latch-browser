@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -528,7 +532,8 @@ fun BlankHome(onSearch: () -> Unit) {
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
         onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
     }
-    Box(
+    val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(cs.surface).semantics(mergeDescendants = true) {
             role = androidx.compose.ui.semantics.Role.Button
             contentDescription = "Search or type an address"
@@ -536,7 +541,15 @@ fun BlankHome(onSearch: () -> Unit) {
         },
         contentAlignment = Alignment.Center,
     ) {
-        // The adaptive-icon foreground (artwork in the middle of a 108dp canvas), as a throwable toy.
-        ThrowableLogo(onTap = onSearch)
+        // The window shrinks when the search sheet's keyboard opens, so a centred logo would slide up with
+        // the smaller page. Remember the full height and hold the logo at that anchor: it stays exactly
+        // where it was, the sheet above it keeps its own layout, and nothing jumps on the way back.
+        val full = remember(orientation) { mutableIntStateOf(constraints.maxHeight) }
+        SideEffect { if (constraints.maxHeight > full.intValue) full.intValue = constraints.maxHeight }
+        val shift = ((full.intValue - constraints.maxHeight) / 2).coerceAtLeast(0)
+        Box(Modifier.fillMaxSize().offset { IntOffset(0, shift) }) {
+            // The adaptive-icon foreground (artwork in the middle of a 108dp canvas), as a throwable toy.
+            ThrowableLogo(onTap = onSearch)
+        }
     }
 }

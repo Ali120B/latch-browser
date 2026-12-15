@@ -11,6 +11,11 @@ No ads, no tracking, no account required. Everything the web asks for actually w
   <img src="https://img.shields.io/badge/Download-APK-white?style=for-the-badge&logo=android&logoColor=black&labelColor=white&color=black" alt="Download APK">
 </a>
 
+<a href="https://github.com/Ali120B/latch-browser/releases/latest">
+  <img src="https://img.shields.io/github/v/release/Ali120B/latch-browser?style=flat-square&label=GitHub%20Releases&color=8E3F63" alt="GitHub Releases">
+</a>
+[![Get it on Orion Store](https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png)](https://rookieenough.github.io/Orion-Data/app/?id=latch-browser)
+
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">

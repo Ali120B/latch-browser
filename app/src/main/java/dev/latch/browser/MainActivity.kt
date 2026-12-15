@@ -96,6 +96,9 @@ class MainActivity : ComponentActivity(), Host {
 
     /** A system sheet we opened ourselves (file picker, camera, voice) is up: coming back from it doesn't re-lock. */
     private var ownSheetOpen = false
+
+    /** A picker opened from Latch's own screens (a profile's picture) is up, or has just closed. */
+    fun ownSheet(open: Boolean) { ownSheetOpen = open }
     private var authInFlight = false
     private var authCb: ((Boolean) -> Unit)? = null
     private val credLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->

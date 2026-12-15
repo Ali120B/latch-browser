@@ -180,16 +180,7 @@ fun ProfileLockScreen(activity: MainActivity, onLeave: () -> Unit) {
                             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val otherColor = Prefs.profileColor(otherId)
-                            Surface(shape = CircleShape, color = otherColor?.let { Color(it.toInt()) } ?: cs.primaryContainer, modifier = Modifier.size(38.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        otherName.firstOrNull()?.uppercase() ?: "?",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = otherColor?.let { Color.White } ?: cs.onPrimaryContainer,
-                                    )
-                                }
-                            }
+                            ProfileAvatar(Prefs.profile(otherId), 38.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(otherName, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
                             if (Prefs.isProfileLocked(otherId)) {

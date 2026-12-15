@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import android.view.View
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,6 +44,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -241,6 +243,104 @@ fun BoxScope.ThrowableLogo(onTap: () -> Unit) {
                 scaleX = body.scale; scaleY = body.scale
             },
     )
+}
+
+/**
+ * "Latch Spin": the logo stays in the middle like a fidget spinner. Drag around it to spin it, let go and it
+ * keeps turning on its momentum until friction stops it; it grows (with a bounce) while you hold it. A quick
+ * tap calls [onTap]. Ark's Spin physics, unchanged.
+ */
+@Composable
+fun BoxScope.SpinLogo(
+    onTap: () -> Unit = {},
+    size: Dp = 88.dp,
+    icon: Int = dev.latch.browser.R.drawable.ic_latch_mark,
+    description: String? = "Latch",
+) {
+    val view = LocalView.current
+    var angle by remember { mutableFloatStateOf(0f) }
+    var held by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val scale by animateFloatAsState(
+        if (held) 1.35f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "spinSize",
+    )
+    fun spinToRest(speed: Float) = scope.launch {
+        var v = speed
+        var last = withFrameNanos { it }
+        while (abs(v) > 55f) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
+            last = now
+            val decay = exp(-0.7f * dt)
+            val before = angle
+            angle += v * (1f - decay) / 0.7f
+            v *= decay
+            if (abs(v) > 240f && floor(angle / 90f) != floor(before / 90f)) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+        val upright = kotlin.math.round(angle / 360f) * 360f
+        animate(angle, upright, v, spring(0.85f, Spring.StiffnessLow)) { a, _ -> angle = a }
+        angle = 0f
+    }
+
+    // The dead hub scales with the logo: 14 dp of a 180 dp logo, as on Ark's blank page.
+    val hub = with(LocalDensity.current) { size.toPx() * (14f / 180f) }
+    Image(
+        painterResource(icon), description,
+        Modifier
+            .align(Alignment.Center)
+            .requiredSize(size)
+            // Keep the pointer coordinates fixed while the image turns and grows underneath.
+            .pointerInput(size) {
+                var coast: Job? = null
+                val centre = Offset(this.size.width / 2f, this.size.height / 2f)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    coast?.cancel()
+                    held = true
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, Offset(angle, 0f))
+                    var dragged = false
+                    var lastMotion = down.uptimeMillis
+                    try {
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (c.isConsumed) break
+                            if (!c.pressed) {
+                                if (!dragged && c.uptimeMillis - down.uptimeMillis < 350) {
+                                    onTap()
+                                } else {
+                                    val speed = if (c.uptimeMillis - lastMotion > 80) 0f
+                                        else tracker.calculateVelocity().x.coerceIn(-3600f, 3600f)
+                                    coast = spinToRest(speed)
+                                }
+                                break
+                            }
+                            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) dragged = true
+                            if (!dragged) continue
+                            c.consume()
+                            val delta = spinDelta(c.previousPosition - centre, c.position - centre, hub)
+                            angle += delta
+                            if (delta != 0f) lastMotion = c.uptimeMillis
+                            tracker.addPosition(c.uptimeMillis, Offset(angle, 0f))
+                        }
+                    } finally {
+                        held = false
+                    }
+                }
+            }
+            .graphicsLayer { rotationZ = angle; scaleX = scale; scaleY = scale },
+    )
+}
+
+/** Signed angle between successive radii. Motion across the hub is ignored, where a tiny change would flip it. */
+internal fun spinDelta(from: Offset, to: Offset, hub: Float): Float {
+    if (from.getDistance() < hub || to.getDistance() < hub) return 0f
+    val cross = from.x * to.y - from.y * to.x
+    val dot = from.x * to.x + from.y * to.y
+    if (dot < 0f && abs(cross) < hub * (to - from).getDistance()) return 0f
+    return kotlin.math.atan2(cross, dot) * (180f / PI.toFloat())
 }
 
 private fun rotate(p: Offset, theta: Float): Offset {

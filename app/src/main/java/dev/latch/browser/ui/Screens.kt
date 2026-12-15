@@ -5,7 +5,9 @@ package dev.latch.browser.ui
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -72,8 +75,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -197,7 +204,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ProfileAvatar(Prefs.profileName(Prefs.activeProfileId), Prefs.profileColor(Prefs.activeProfileId) ?: 0L, 42.dp)
+                        ProfileAvatar(Prefs.profile(Prefs.activeProfileId), 42.dp)
                         Spacer(Modifier.width(14.dp))
                         Text(Prefs.profileName(Prefs.activeProfileId), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         MIcon(Sym.ArrowForward, "Profiles", tint = cs.onSurfaceVariant)
@@ -211,10 +218,8 @@ fun SettingsScreen(
                             Modifier.size(52.dp).clip(RoundedCornerShape(latchCorner(16.dp))).background(androidx.compose.ui.res.colorResource(dev.latch.browser.R.color.ic_bg)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            androidx.compose.foundation.Image(
-                                androidx.compose.ui.res.painterResource(dev.latch.browser.R.drawable.ic_launcher_bg), null,
-                                Modifier.requiredSize(78.dp),
-                            )
+                            // A fidget-spinner logo: drag around it to spin, tap the card to open the setting.
+                            SpinLogo(size = 36.dp, description = null)
                         }
                         Spacer(Modifier.width(16.dp))
                         Column {
@@ -689,10 +694,25 @@ fun SettingsScreen(
     if (studio) ThemeStudioDialog { studio = false }
 }
 
+/** Where a just-picked picture waits until the profile is saved. */
+private const val PENDING_PROFILE_PHOTO = "__pending_profile_photo__"
+
+/** The last whole character of what was typed: one emoji (however many code points it takes) or one letter. */
+private fun lastGrapheme(text: String): String {
+    val t = text.trim()
+    val b = java.text.BreakIterator.getCharacterInstance().apply { setText(t) }
+    val end = b.last()
+    val start = b.previous()
+    return if (start == java.text.BreakIterator.DONE) "" else t.substring(start, end)
+}
+
+private val PROFILE_SYMBOLS = listOf("💼", "🏠", "🎓", "🎮", "🛒", "✈️", "🎵", "❤️", "⭐", "🌙")
+
 /** Profiles as a page: switch, create, rename/recolour, lock and delete. */
 @Composable
 fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<dev.latch.browser.data.BrowserProfile?>(null) }
     var name by remember { mutableStateOf("") }
@@ -701,6 +721,12 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
     var sat by remember { mutableStateOf(0.6f) }
     var value by remember { mutableStateOf(0.85f) }
     var custom by remember { mutableStateOf(false) }
+    // What the profile shows: 0 the first letter of its name, 1 a symbol, 2 a picture.
+    var kind by remember { mutableIntStateOf(0) }
+    var symbol by remember { mutableStateOf("") }
+    var photo by remember { mutableStateOf(0L) }
+    var pendingPhoto by remember { mutableStateOf(false) }
+    var loadingPhoto by remember { mutableStateOf(false) }
     // Profile lock (#4) editor state, reset in openEditor.
     var lockOn by remember { mutableStateOf(false) }
     var lockMethod by remember { mutableIntStateOf(0) }
@@ -721,14 +747,56 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
         android.graphics.Color.colorToHSV((color.takeIf { it != 0L } ?: Color(0xFF8E3F63).toArgb().toLong()).toInt(), hsv)
         hue = hsv[0]; sat = hsv[1]; value = hsv[2]
         custom = false
+        symbol = profile?.symbol.orEmpty()
+        photo = profile?.photo ?: 0L
+        pendingPhoto = false
+        loadingPhoto = false
+        kind = when {
+            photo != 0L -> 2
+            symbol.isNotBlank() -> 1
+            else -> 0
+        }
         lockOn = profile?.let { Prefs.profileLockEnabled(it.id) } ?: false
         lockMethod = profile?.let { Prefs.profileLockMethod(it.id) } ?: 0
         lockPinNew = ""; lockPinAgain = ""; lockCurrentPin = ""; lockError = null
         editorOpen = true
     }
-    val profiles = listOf(
-        dev.latch.browser.data.BrowserProfile("default", Prefs.profileName("default"), Prefs.profileColor("default") ?: 0L)
-    ) + Prefs.profiles
+    fun closeEditor() {
+        if (pendingPhoto) { Prefs.removeProfilePhoto(PENDING_PROFILE_PHOTO); pendingPhoto = false }
+        editorOpen = false
+    }
+    /**
+     * Saves the picture choice for [id]: a just-picked picture moves out of its temporary file, a kept one
+     * stays, and choosing a letter or symbol deletes any picture the profile had.
+     */
+    fun applyPicture(id: String) {
+        if (kind == 2 && photo != 0L) {
+            val stamp = if (pendingPhoto) Prefs.adoptProfilePhoto(id, PENDING_PROFILE_PHOTO) else photo
+            Prefs.updateProfile(id, name, color, symbol = "", photo = stamp)
+        } else {
+            if (pendingPhoto) Prefs.removeProfilePhoto(PENDING_PROFILE_PHOTO)
+            Prefs.removeProfilePhoto(id)
+            Prefs.updateProfile(id, name, color, symbol = if (kind == 1) symbol else "", photo = 0L)
+        }
+        pendingPhoto = false
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        activity.ownSheet(false)
+        if (uri == null) return@rememberLauncherForActivityResult
+        loadingPhoto = true
+        scope.launch {
+            val stamp = withContext(Dispatchers.IO) { Prefs.importProfilePhoto(PENDING_PROFILE_PHOTO, uri) }
+            loadingPhoto = false
+            if (stamp == null) {
+                activity.snack("Couldn't open that picture")
+            } else if (editorOpen) {
+                photo = stamp; pendingPhoto = true; kind = 2
+            } else {
+                Prefs.removeProfilePhoto(PENDING_PROFILE_PHOTO)
+            }
+        }
+    }
+    val profiles = listOf(Prefs.profile("default")) + Prefs.profiles
     FullScreen("Profiles", onBack) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
@@ -751,7 +819,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ProfileAvatar(Prefs.profileName(profile.id), Prefs.profileColor(profile.id) ?: 0L, 46.dp)
+                        ProfileAvatar(Prefs.profile(profile.id), 46.dp)
                         Spacer(Modifier.width(14.dp))
                         Text(
                             Prefs.profileName(profile.id),
@@ -814,13 +882,67 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
     if (editorOpen) {
         val create = editing == null
         AlertDialog(
-            onDismissRequest = { editorOpen = false },
+            onDismissRequest = { closeEditor() },
             title = { Text(if (create) "Create profile" else "Edit profile") },
             text = {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     Text("Profiles keep tabs, sign-ins, site data and history separate.", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(name, { name = it.take(24) }, label = { Text("Profile name") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
+                        val shown = dev.latch.browser.data.BrowserProfile(
+                            editing?.id ?: PENDING_PROFILE_PHOTO, name, color,
+                            symbol = if (kind == 1) symbol else "",
+                            photo = if (kind == 2) photo else 0L,
+                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            ProfileAvatar(shown, 64.dp, fileId = if (pendingPhoto) PENDING_PROFILE_PHOTO else shown.id)
+                            if (loadingPhoto) LoadingIndicator(Modifier.size(40.dp))
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        OutlinedTextField(
+                            name, { name = it.take(24) }, label = { Text("Profile name") },
+                            placeholder = { Text("Work, School, Kids…") }, singleLine = true, modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = Modifier.fillMaxWidth()) {
+                        val kinds = listOf("Letter", "Symbol", "Picture")
+                        kinds.forEachIndexed { i, label ->
+                            ToggleButton(
+                                checked = i == kind, onCheckedChange = { kind = i },
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    kinds.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                    when (kind) {
+                        0 -> Text("Shows the first letter of the name.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                        1 -> {
+                            OutlinedTextField(
+                                symbol, { symbol = lastGrapheme(it) }, singleLine = true,
+                                label = { Text("Emoji or symbol") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                supportingText = { Text("One emoji, letter or sign from your keyboard") },
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                items(PROFILE_SYMBOLS) { s ->
+                                    Box(
+                                        Modifier.size(40.dp).clip(CircleShape).background(if (s == symbol) cs.secondaryContainer else cs.surfaceContainerHighest)
+                                            .selectable(s == symbol, role = androidx.compose.ui.semantics.Role.RadioButton) { symbol = s },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Text(s, fontSize = 18.sp) }
+                                }
+                            }
+                        }
+                        else -> TextButton(enabled = !loadingPhoto, modifier = Modifier.padding(top = 4.dp), onClick = {
+                            activity.ownSheet(true)
+                            runCatching { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                                .onFailure { activity.ownSheet(false) }
+                        }) { MIcon(Sym.Image, null); Spacer(Modifier.width(6.dp)); Text(if (photo == 0L) "Choose a picture" else "Choose another picture") }
+                    }
                     Spacer(Modifier.height(14.dp))
                     Text("Icon colour", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
@@ -839,7 +961,7 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                     if (custom) {
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            ProfileAvatar(name, color, 28.dp)
+                            ProfileAvatar(dev.latch.browser.data.BrowserProfile("", name, color), 28.dp)
                             Spacer(Modifier.width(12.dp))
                             Text("Custom colour", style = MaterialTheme.typography.bodySmall)
                         }
@@ -927,13 +1049,16 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                 TextButton(onClick = {
                     val target = editing
                     if (target == null) {
-                        Prefs.createProfile(name, color)?.let { Browser.switchProfile(it.id) }
+                        Prefs.createProfile(name, color)?.let { p ->
+                            applyPicture(p.id)
+                            Browser.switchProfile(p.id)
+                        }
                         editorOpen = false
                     } else {
                         val wasEnabled = Prefs.profileLockEnabled(target.id)
                         val wasMethod = Prefs.profileLockMethod(target.id)
                         fun applyAll() {
-                            Prefs.updateProfile(target.id, name, color)
+                            applyPicture(target.id)
                             when {
                                 lockOn && lockMethod == 0 -> Prefs.setProfileLockSystem(target.id)
                                 lockOn && lockMethod == 1 && lockPinNew.isNotBlank() -> Prefs.setProfileLockPin(target.id, lockPinNew)
@@ -962,9 +1087,9 @@ fun ProfilesScreen(activity: MainActivity, onBack: () -> Unit) {
                             else -> applyAll()
                         }
                     }
-                }, enabled = name.isNotBlank() && (editing != null || Prefs.profiles.size < 4)) { Text(if (create) "Create" else "Save") }
+                }, enabled = name.isNotBlank() && !loadingPhoto && (editing != null || Prefs.profiles.size < 4)) { Text(if (create) "Create" else "Save") }
             },
-            dismissButton = { TextButton({ editorOpen = false }) { Text("Cancel") } },
+            dismissButton = { TextButton({ closeEditor() }) { Text("Cancel") } },
         )
     }
 
@@ -1074,21 +1199,56 @@ private fun AccSwatch(index: Int) {
     }
 }
 
+/** Decoded profile pictures, keyed by file and version, so a changed picture never leaves the old one on screen. */
+private val avatarCache = HashMap<String, ImageBitmap>()
+
+/**
+ * A profile's picture: its photo if it has one, otherwise its symbol, otherwise the first letter of its name.
+ * [fileId] lets the profile editor preview a picture that is still waiting under its temporary id.
+ */
 @Composable
-private fun ProfileAvatar(name: String, color: Long, size: Dp) {
+internal fun ProfileAvatar(profile: dev.latch.browser.data.BrowserProfile, size: Dp, fileId: String = profile.id) {
     val cs = MaterialTheme.colorScheme
-    val tint = color.takeIf { it != 0L }?.let { Color(it.toInt()) }
+    val cacheKey = "$fileId@${profile.photo}"
+    val img = if (profile.photo == 0L) null else {
+        val loaded = remember(cacheKey) { mutableStateOf(avatarCache[cacheKey]) }
+        LaunchedEffect(cacheKey) {
+            if (loaded.value == null) loaded.value = withContext(Dispatchers.IO) {
+                val f = Prefs.profilePhotoFile(fileId)
+                if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null
+            }?.also { avatarCache[cacheKey] = it }
+        }
+        loaded.value
+    }
+    img?.let {
+        Image(it, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+        return
+    }
+    val tint = profile.color.takeIf { it != 0L }?.let { Color(it.toInt()) }
+    val background = tint ?: cs.primaryContainer
+    val onColor = if (tint != null && tint.luminance() > 0.5f) Color.Black else if (tint != null) Color.White else cs.onPrimaryContainer
     Box(
-        Modifier.size(size).clip(CircleShape).background(tint ?: cs.primaryContainer),
+        Modifier.size(size).clip(CircleShape).background(background),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            name.trim().firstOrNull()?.uppercase() ?: "",
-            style = MaterialTheme.typography.titleMedium,
-            fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (tint != null) Color.White else cs.onPrimaryContainer,
-        )
+        if (profile.symbol.isBlank()) {
+            Text(
+                profile.name.trim().firstOrNull()?.uppercase() ?: "",
+                style = MaterialTheme.typography.titleMedium,
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = onColor,
+            )
+        } else {
+            // A symbol (usually an emoji) fills about half of the avatar, whatever size it is drawn at.
+            Text(
+                profile.symbol,
+                maxLines = 1,
+                softWrap = false,
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.5f).toSp() },
+                color = onColor,
+            )
+        }
     }
 }
 

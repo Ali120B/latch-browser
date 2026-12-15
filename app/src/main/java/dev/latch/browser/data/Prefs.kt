@@ -2,6 +2,7 @@ package dev.latch.browser.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +20,17 @@ data class Pin(val url: String, val title: String, val space: Long = 0L)
 /** A named, colored tab group with its own pins. Never synced. */
 data class Space(val id: Long, val name: String, val color: Int, val emoji: String = "")
 
-data class BrowserProfile(val id: String, val name: String, val color: Long = 0L) // color is ARGB, 0 = theme default
+/**
+ * A browser profile. [color] is ARGB (0 = theme default). Its picture is the first letter of [name], the
+ * one-character [symbol] on that colour, or a photo from the gallery ([photo] is when it was last set, 0 = none).
+ */
+data class BrowserProfile(
+    val id: String,
+    val name: String,
+    val color: Long = 0L,
+    val symbol: String = "",
+    val photo: Long = 0L,
+)
 
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
@@ -213,9 +224,11 @@ object Prefs {
     val profiles = mutableStateListOf<BrowserProfile>()
     var activeProfileId by mutableStateOf("default")
         private set
-    // The built-in profile keeps its id "default" but can be renamed and recoloured like any other.
+    // The built-in profile keeps its id "default" but can be renamed, recoloured and given a picture like any other.
     var defaultProfileName by Pref("defaultProfileName", "Personal")
     var defaultProfileColor by Pref("defaultProfileColor", 0L)
+    var defaultProfileSymbol by Pref("defaultProfileSymbol", "")
+    var defaultProfilePhoto by Pref("defaultProfilePhoto", 0L)
 
     fun loadProfiles() {
         profiles.clear()
@@ -223,7 +236,13 @@ object Prefs {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id").takeIf { it.isNotBlank() && it != "default" } ?: continue
-            profiles += BrowserProfile(id, o.optString("name", "Profile").trim().take(24).ifBlank { "Profile" }, o.optLong("color", 0L))
+            profiles += BrowserProfile(
+                id,
+                o.optString("name", "Profile").trim().take(24).ifBlank { "Profile" },
+                o.optLong("color", 0L),
+                o.optString("symbol", ""),
+                o.optLong("photo", 0L),
+            )
         }
         if (profiles.size > 4) {
             profiles.removeAll(profiles.drop(4).toSet())
@@ -237,7 +256,12 @@ object Prefs {
 
     fun saveProfiles() {
         val arr = JSONArray()
-        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        profiles.forEach {
+            arr.put(
+                JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)
+                    .put("symbol", it.symbol).put("photo", it.photo),
+            )
+        }
         sp.edit { putString("browserProfiles", arr.toString()) }
     }
 
@@ -249,17 +273,20 @@ object Prefs {
         return profile
     }
 
-    /** Renames and recolours a profile. The default profile's id stays "default". */
-    fun updateProfile(id: String, name: String, color: Long) {
+    /** Renames and recolours a profile and sets its picture. The default profile's id stays "default". */
+    fun updateProfile(id: String, name: String, color: Long, symbol: String = profileSymbol(id), photo: Long = profilePhoto(id)) {
         val clean = name.trim().take(24).ifBlank { profileName(id) }
+        val sym = symbol.trim().take(16)
         if (id == "default") {
             defaultProfileName = clean
             defaultProfileColor = color
+            defaultProfileSymbol = sym
+            defaultProfilePhoto = photo
             return
         }
         val i = profiles.indexOfFirst { it.id == id }
         if (i < 0) return
-        profiles[i] = profiles[i].copy(name = clean, color = color)
+        profiles[i] = profiles[i].copy(name = clean, color = color, symbol = sym, photo = photo)
         saveProfiles()
     }
 
@@ -268,6 +295,7 @@ object Prefs {
         if (id == "default") return
         profiles.removeAll { it.id == id }
         saveProfiles()
+        runCatching { profilePhotoFile(id).delete() }
         profileLocks.remove(id)
         lockedProfiles.remove(id)
         sp.edit { remove("profileLock_$id") }
@@ -278,6 +306,79 @@ object Prefs {
     fun profileColor(id: String): Long? =
         if (id == "default") defaultProfileColor.takeIf { it != 0L }
         else profiles.firstOrNull { it.id == id }?.color?.takeIf { it != 0L }
+
+    fun profileSymbol(id: String): String =
+        if (id == "default") defaultProfileSymbol
+        else profiles.firstOrNull { it.id == id }?.symbol.orEmpty()
+
+    fun profilePhoto(id: String): Long =
+        if (id == "default") defaultProfilePhoto
+        else profiles.firstOrNull { it.id == id }?.photo ?: 0L
+
+    /** Everything a profile shows, ready for [dev.latch.browser.ui.ProfileAvatar]. */
+    fun profile(id: String): BrowserProfile =
+        if (id == "default") BrowserProfile("default", defaultProfileName, defaultProfileColor, defaultProfileSymbol, defaultProfilePhoto)
+        else profiles.firstOrNull { it.id == id }
+            ?: BrowserProfile(id, "Personal", 0L, "", 0L)
+
+    // ------------------------------------------------------------------ profile pictures
+
+    /** A profile's picture: a small square JPEG in Latch's own storage, so it stays when the original is deleted. */
+    fun profilePhotoFile(id: String) = java.io.File(appCtx.filesDir, "avatars/$id.jpg")
+
+    private const val PHOTO_PX = 256
+
+    /**
+     * Copies a picked image in as the profile's picture: turned upright, cut to the middle square and scaled to
+     * 256 px. Call off the main thread. Returns the time to store in [BrowserProfile.photo], or null if it can't
+     * be read. [id] may be a temporary one while the profile editor is open.
+     */
+    fun importProfilePhoto(id: String, uri: Uri): Long? = runCatching {
+        val src = decodePhoto(uri) ?: return null
+        val side = minOf(src.width, src.height)
+        val square = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+        val out = if (side > PHOTO_PX) android.graphics.Bitmap.createScaledBitmap(square, PHOTO_PX, PHOTO_PX, true) else square
+        val f = profilePhotoFile(id).apply { parentFile?.mkdirs() }
+        val tmp = java.io.File(f.path + ".tmp")
+        tmp.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        if (!tmp.renameTo(f)) { tmp.delete(); return null }
+        System.currentTimeMillis()
+    }.getOrNull()
+
+    /** Decodes no bigger than needed. Android 9+ also applies the photo's rotation. */
+    private fun decodePhoto(uri: Uri): android.graphics.Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val source = android.graphics.ImageDecoder.createSource(appCtx.contentResolver, uri)
+            return android.graphics.ImageDecoder.decodeBitmap(source) { d, info, _ ->
+                val side = minOf(info.size.width, info.size.height)
+                if (side > PHOTO_PX * 2) {
+                    val k = side / (PHOTO_PX * 2)
+                    d.setTargetSize(info.size.width / k, info.size.height / k)
+                }
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        appCtx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PHOTO_PX * 2) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        return appCtx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+    }
+
+    fun removeProfilePhoto(id: String) { runCatching { profilePhotoFile(id).delete() } }
+
+    /**
+     * Makes a picture waiting under [pendingId] this profile's own. Returns the stamp to store in
+     * [BrowserProfile.photo], or 0 if it could not be moved.
+     */
+    fun adoptProfilePhoto(id: String, pendingId: String): Long {
+        val src = profilePhotoFile(pendingId)
+        if (!src.exists()) return 0L
+        val dst = profilePhotoFile(id).apply { parentFile?.mkdirs(); delete() }
+        if (!src.renameTo(dst)) { src.delete(); return 0L }
+        return dst.lastModified().takeIf { it != 0L } ?: System.currentTimeMillis()
+    }
 
     fun activateProfile(id: String) {
         if (id != "default" && profiles.none { it.id == id }) return
